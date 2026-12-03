@@ -1,0 +1,376 @@
+# PLAN — Frappe HR on Olares
+
+Context, design and runbook for maintaining, upgrading and troubleshooting
+this chart. Keep this file updated whenever the chart changes.
+
+## Identity
+
+| Field | Value |
+| --- | --- |
+| App name / id | `frappehr` |
+| Chart version | `1.0.0` |
+| Upstream app | Frappe HR 16 |
+| App version | `16.60.2` |
+| Base image | `frappe/erpnext:v16.62.0` (official, multi-arch) |
+| HRMS source | `https://github.com/frappe/hrms` branch/tag `v16.60.2` |
+| Published image | `ghcr.io/abidals/frappehr:v16.60.2` (multi-arch) |
+| Database image | `mariadb:11.8.10` (official, multi-arch) |
+| Cache/queue image | `redis:7.4.12-alpine` (official, multi-arch) |
+| Architectures | `amd64`, `arm64` |
+| Category / tags | `workspace` / `hr`, `hrms`, `payroll`, `employees`, `attendance`, `leave`, `recruitment`, `performance`, `expenses`, `people` |
+| Submitter | `abidals` |
+| Repo | https://github.com/abidals/Frappe-HR-Olares |
+| Upstream source | https://github.com/frappe/hrms |
+| Docs | https://docs.frappe.io/hr/introduction |
+
+## Architecture
+
+```
+Olares public entrance (:8080)
+        |
+        v
+Service frappehr:8080
+        |
+        v
+Deployment frappehr (1 replica, strategy Recreate)
+  init-permissions (beclab/aboveos-busybox, root; non-recursive chown)
+  init-frappehr    (frappehr image, uid 1000; config, site creation, app install)
+  frontend         (frappehr image, nginx, uid 1000, :8080)
+  backend          (frappehr image, gunicorn, uid 1000, :8000)
+  websocket        (frappehr image, node socketio, uid 1000, :9000)
+  queue-short      (frappehr image, bench worker, uid 1000)
+  queue-long       (frappehr image, bench worker, uid 1000)
+  scheduler        (frappehr image, bench schedule, uid 1000)
+        |
+        +--> /home/frappe/frappe-bench/sites <- Data/frappehr/sites
+        +--> /home/frappe/frappe-bench/logs  <- Data/frappehr/logs
+        +--> /data                           <- Data/frappehr (password file)
+        +--> /tmp                            <- emptyDir
+
+Service frappehr-mariadb:3306
+        |
+        v
+Deployment frappehr-mariadb (1 replica, Recreate)
+  init-permissions (beclab/aboveos-busybox, root)
+  mariadb          (mariadb:11.8.10, uid 1000)
+        +--> /data/mariadb                   <- Data/frappehr/mariadb
+        +--> /data/secrets/db-root-password  <- generated once, kept with data
+
+Service frappehr-redis:6379
+        |
+        v
+Deployment frappehr-redis (1 replica, Recreate)
+  init-permissions (beclab/aboveos-busybox, root)
+  redis            (redis:7.4.12-alpine, uid 1000, AOF)
+        +--> /data/redis                     <- Data/frappehr/redis
+
+CronJob frappehr-backup (daily 03:00)
+        +--> bench --site frappehr.local backup --with-files
+        +--> Data/frappehr/sites/frappehr.local/private/backups, 14-day retention
+```
+
+## Components
+
+- **Deployment `frappehr`** — one pod running the frontend, backend, websocket,
+  two workers and the scheduler, all sharing `Data/frappehr/sites`. All
+  containers run as uid/gid 1000. `spec.replicas` is wired to
+  `.Values.workloads.frappehr.replicaCount` so Olares install/suspend/resume
+  works. The workload name is `{{ .Release.Name }}`, which is `frappehr` for
+  this app and satisfies the multi-install check.
+- **Deployment `frappehr-mariadb`** — MariaDB 11.8 with the data directory on
+  `Data/frappehr/mariadb`. `Recreate` strategy so one writer owns the data
+  directory and hostPath rolling updates are avoided.
+- **Deployment `frappehr-redis`** — Redis 7.4 with AOF persistence on
+  `Data/frappehr/redis`. Used for cache (DB 0), queue (DB 1) and socketio
+  pub/sub (DB 2).
+- **Service `frappehr`** — port 8080; the entrance host is `frappehr` and the
+  Olares platform derives the real public URL (for example
+  `xxxxxxxx.<zone>`). The entrance is public and Frappe HR performs login.
+- **Service `frappehr-mariadb`** and **Service `frappehr-redis`** — cluster
+  internal only, not exposed as entrances.
+- **ConfigMap `<release>-scripts`** — `init-data-dirs.sh` (permissions and
+  password generation) and `init-frappehr.sh` (Frappe global config, first-run
+  site creation, ERPNext + Frappe HR install, scheduler and security settings).
+- **Secret `<release>-auth`** — the Administrator email and password from the
+  install screen. Marked `helm.sh/resource-policy: keep`.
+- **CronJob `frappehr-backup`** — daily `bench` backup with files, 14-day
+  retention. Not part of `workloadReplicas` (it is not replica-controlled).
+
+## Key decisions
+
+1. **Official upstream base image, not a fork.** `frappe/erpnext:v16.62.0`
+   is public and multi-arch (amd64, arm64). The chart's only custom image is
+   a thin layer that adds the upstream Frappe HR release, so anyone can pull
+   it without a private registry.
+2. **HRMS version-16, not develop.** The `develop` branch requires Frappe and
+   ERPNext 17 development releases. The chart pins the `v16.60.2` tag, which
+   declares `frappe >=16.60.0,<17.0.0` and `erpnext >=16.50.0,<17.0.0` and is
+   compatible with the ERPNext 16 base image.
+3. **ERPNext is installed before Frappe HR.** Frappe HR depends on ERPNext for
+   accounting, company and employee data. Site creation passes
+   `--install-app erpnext --install-app hrms`; the init script also verifies
+   both apps on an existing volume and installs any missing app.
+4. **Bundled MariaDB, not system middleware.** Frappe needs a MariaDB root
+   account to create the site database, uses `utf8mb4`, and needs specific
+   server configuration. The Olares system MariaDB middleware is a managed
+   service that does not expose root and may not accept these server flags.
+   Bundling MariaDB keeps site creation and migrations working and keeps the
+   database inside the app's own data volume.
+5. **Bundled Redis, not system middleware.** Frappe uses Redis for cache,
+   RQ background jobs and socket.io pub/sub. The Olares system Redis is
+   Kvrocks; bundling the exact upstream Redis version avoids compatibility
+   surprises and keeps queue state with the app.
+6. **Database data on the app data volume.** MariaDB data, site files, Redis
+   AOF, backups and the database root password all live under
+   `Data/frappehr`. A normal uninstall keeps that directory, and a reinstall
+   reuses it. This is the primary protection against losing the database on
+   reinstall/upgrade.
+7. **Root password generated once and kept with the data.** The password is
+   written to `Data/frappehr/secrets/db-root-password` on first start. This
+   survives namespace deletion and reinstall, so the existing MariaDB data
+   remains usable. The file is mode 0600 and owned by uid 1000.
+8. **Admin credentials at install.** No default `admin/admin`. The site is
+   created with the email and password from the install screen; later starts
+   do not overwrite a password the user has changed.
+9. **Invite-only access.** The entrance is public so the login page is
+   reachable, but `disable_signup` is set in the site config and in Website
+   Settings. Administrators add or invite users from Frappe HR.
+10. **Scheduler enabled.** `bench new-site` disables the scheduler by default.
+    The init script runs `bench --site ... enable-scheduler` so leave
+    allocations, payroll reminders and other scheduled jobs run.
+11. **Large files and long requests.** `options.apiTimeout: 0`, nginx
+    `CLIENT_MAX_BODY_SIZE=2g`, `PROXY_READ_TIMEOUT=3600`, and Frappe
+    `max_file_size=2147483648` (2 GiB). This covers normal attachments, CVs,
+    payroll exports and backup downloads without the 15-second entrance proxy
+    cutoff.
+12. **No local AI API integration.** Frappe HR 16 core has no configurable
+    OpenAI-compatible endpoint or LLM feature. The Olares Router is therefore
+    not wired. If a third-party AI app is added later, point its base URL at
+    the Router; do not add a fake integration to the core chart.
+13. **Sandboxed by default.** Only the frontend Service is exposed through an
+    entrance. MariaDB and Redis are ClusterIP-only. Containers are non-root,
+    drop all capabilities, disable privilege escalation, and use the default
+    seccomp profile. Outbound traffic is limited to SMTP 465/587.
+
+## Image build
+
+The image is built from `image/Dockerfile`:
+
+- **`assets` stage** — runs on the build platform (`$BUILDPLATFORM`), installs
+  Frappe HR with `--skip-assets`, builds only the HRMS bundles with
+  `bench build --app hrms`, and merges the HRMS asset manifest, CSS, JS and
+  locale files into the base image's baked assets. This stage is native, so
+  esbuild never runs under QEMU when cross-building.
+- **Final stage** — runs on the target platform, installs Frappe HR with
+  `--skip-assets` (Python dependencies only), copies the prebuilt HRMS public
+  assets and the new Frappe page islands from the `assets` stage, and replaces
+  the baked `assets/frappe`, `assets/erpnext` and `assets/hrms` directories
+  with symlinks to the app source trees. The production entrypoint then links
+  `sites/assets` to this baked tree.
+- **`BENCH_DISABLE_UV=1`** — `uv` crashes under QEMU emulation on some hosts.
+  The build uses pip, which is slower but reliable on both native and emulated
+  platforms.
+- **Asset manifest merge** — the base image's `assets.json` and
+  `assets-rtl.json` are merged with the HRMS build output. The resulting chart
+  serves Frappe, ERPNext and HRMS bundles from the same `/assets` tree.
+
+Build and push:
+
+```bash
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  --push \
+  -t ghcr.io/abidals/frappehr:v16.60.2 \
+  -t ghcr.io/abidals/frappehr:latest \
+  -f image/Dockerfile image
+```
+
+The GHCR package must be **public** for unauthenticated Olares pulls. GitHub
+does not expose package visibility in its REST API; set it once in
+**GitHub → profile → Packages → frappehr → Package settings → Danger Zone →
+Change visibility → Public**.
+
+The workflow template `image/github-actions-build-image.yml` can rebuild the
+image on GitHub Actions. To use it, copy it to
+`.github/workflows/build-image.yml` in a repository where the pushing token
+has workflow scope. The workflow uses `GITHUB_TOKEN` and needs
+`packages: write`.
+
+## Storage and persistence semantics
+
+- `appData` is `Data/frappehr` (JuiceFS, backed up, cross-node).
+- `sites` holds `common_site_config.json`, the site directory, attachments,
+  site encryption key and backups. It is mounted at
+  `/home/frappe/frappe-bench/sites`.
+- `mariadb` is the MariaDB datadir, mounted through `--datadir=/data/mariadb`.
+- `redis` is the Redis working directory with AOF.
+- `secrets/db-root-password` is the MariaDB root credential. It is the one
+  file that must not be separated from `mariadb`.
+- `logs` holds Frappe logs and is retained for troubleshooting.
+- `appData` is retained on a normal uninstall and cleared only with
+  `market uninstall --delete-data`.
+
+## Backup and restore
+
+Backups are automatic and use Frappe's own backup command, so the database and
+attachments are captured together:
+
+```bash
+bench --site frappehr.local backup --with-files
+```
+
+The CronJob runs daily at 03:00 and prunes backups older than 14 days. To force
+one, trigger the `frappehr-backup` CronJob or run the command inside the app
+container.
+
+Restore (manual, admin operation):
+
+1. Take a fresh backup of the current state.
+2. Stop write traffic (for example, stop the app from Market).
+3. Run `bench --site frappehr.local restore <sql.gz> --with-private-files ...
+   --with-public-files ...` with the files from the chosen backup.
+4. Start the app and verify login, attachments, payroll and reports.
+
+The MariaDB datadir itself is also persistent. Keep an off-device copy of the
+backups for disaster recovery; a persistent volume on the same device is not a
+backup.
+
+## Upgrade runbook
+
+### Chart / metadata change
+
+1. Edit `frappehr/` files.
+2. Bump `Chart.yaml` `version` and `OlaresManifest.yaml` `metadata.version`
+   together (patch bump by default).
+3. `olares-cli chart lint ./frappehr`.
+4. `olares-cli chart package ./frappehr -o dist`.
+5. `olares-cli market upload dist/frappehr-<new>.tgz`.
+6. `olares-cli market upgrade frappehr -s upload --version <new> --watch`.
+7. Verify login, an attachment upload/download, a leave request, a salary
+   slip and that `Data/frappehr/mariadb` and `Data/frappehr/sites` are still
+   present.
+
+### Frappe HR version change
+
+1. Read the Frappe HR release notes for the target version.
+2. Take a backup first.
+3. Update `HRMS_VERSION` in `image/Dockerfile` and
+   `image/github-actions-build-image.yml`, plus `image.tag`,
+   `Chart.yaml` `appVersion` and `OlaresManifest.yaml` `spec.versionName`.
+4. Rebuild and push the multi-arch image.
+5. Bump the chart version and follow the chart upgrade steps.
+6. Frappe runs schema migrations on startup. Watch `init-frappehr`, `backend`
+   and `scheduler` logs until the site responds.
+7. Check the HRMS compatibility range: `version-16` currently requires
+   `frappe >=16.60.0,<17.0.0` and `erpnext >=16.50.0,<17.0.0`.
+
+### Base ERPNext version change
+
+1. Read the ERPNext and Frappe release notes.
+2. Take a backup.
+3. Update `ERPNEXT_VERSION` in `image/Dockerfile` and the workflow template,
+   and update the image tag in `values.yaml`.
+4. Rebuild and push the image, bump the chart, and upgrade.
+5. Verify that the HRMS tag is still compatible with the new Frappe/ERPNext
+   version before shipping.
+
+### Major version (e.g. 16 -> 17)
+
+Frappe/ERPNext/HRMS major upgrades are not a simple image swap. Follow the
+official upgrade path, keep a backup, and test on a copy before touching
+production. MariaDB major upgrades use `MARIADB_AUTO_UPGRADE=1`; verify the
+release notes first and take a backup before changing the MariaDB image tag.
+
+## Testing checklist
+
+- [ ] `olares-cli chart lint ./frappehr` passes.
+- [ ] Image pulls anonymously from `ghcr.io/abidals/frappehr:v16.60.2`.
+- [ ] Pods reach `Running`: `frappehr` 7/7, `frappehr-mariadb` 1/1,
+      `frappehr-redis` 1/1.
+- [ ] `init-frappehr` completes and logs `Frappe HR initialization complete`.
+- [ ] Login page loads at the app URL.
+- [ ] Administrator login with the install-provided email/password succeeds.
+- [ ] HR dashboard and at least one HRMS page load with their JS/CSS assets.
+- [ ] `bench --site frappehr.local list-apps` shows frappe, erpnext and hrms.
+- [ ] Setup wizard completes and a company is created.
+- [ ] Upload and download an attachment (small and >100 MB).
+- [ ] Public signup is disabled on the login page.
+- [ ] Scheduler is enabled (`bench --site frappehr.local scheduler status`).
+- [ ] Restart the app pod: site, login and attachments persist.
+- [ ] Upgrade the chart: site, database, attachments and backups persist.
+- [ ] `frappehr-backup` produces a database dump and files tarball.
+- [ ] `Data/frappehr/secrets/db-root-password` is present after reinstall.
+- [ ] No MariaDB/Redis port is reachable from outside the cluster.
+
+## Known limitations / future work
+
+- One site (`frappehr.local`) per install. Multi-site hosting is not exposed.
+- Single backend pod with fixed workers (`GUNICORN_WORKERS=2`). For a larger
+  team, raise the worker count or split workers into separate Deployments;
+  keep the same `sites` volume and Recreate strategy.
+- Redis is a single instance shared by cache, queue and socketio (DBs 0/1/2).
+  For higher throughput, split cache and queue into separate instances.
+- No read-only root filesystem: the upstream image writes nginx runtime config
+  and Frappe logs/caches. The containers are still non-root with all
+  capabilities dropped.
+- Restore is a manual admin procedure; there is no in-app restore button.
+- No automated CI in the repo yet. The workflow template is ready but must be
+  added to `.github/workflows/` by a token with workflow scope.
+- The GHCR package must be made public manually; GitHub has no API for package
+  visibility.
+- Frappe HR's built-in email needs SMTP configuration after install. Only
+  ports 465 and 587 are allowed out of the sandbox.
+- No local AI integration (see key decision 12).
+
+## Security review notes
+
+- The public entrance only reaches the nginx frontend. MariaDB and Redis have
+  no entrance and no NodePort.
+- The database root password is not in a ConfigMap, values file or environment
+  literal; it lives in a 0600 file on the private app data volume and is read
+  by the MariaDB entrypoint via `MARIADB_ROOT_PASSWORD_FILE`.
+- The Administrator password is stored in a Kubernetes Secret, not in the
+  chart or app data.
+- The only root container is the trusted `beclab/aboveos-busybox` permissions
+  init container. It performs non-recursive `chown` only.
+- No `chown -R` at runtime. No privileged or host-network containers. No
+  cluster RBAC objects.
+- Outbound ports are limited to SMTP 465/587.
+- Uploads are size-limited and the entrance proxy timeout is disabled only to
+  allow legitimate long requests; nginx still enforces a 2 GiB body limit.
+- No registry credentials, tokens or server hostnames are stored in this repo.
+  The image is pulled publicly; the chart contains no pull secret.
+
+## File map
+
+```
+README.md                            user-facing install/upgrade/backup docs
+PLAN-frappehr.md                     this file
+LICENSE                              MIT for the chart
+icon.png                             official Frappe HR logo
+screenshots/                         official Frappe HR screenshots (repo copies)
+image/Dockerfile                     multi-arch image build
+image/github-actions-build-image.yml GitHub Actions workflow template
+frappehr/Chart.yaml                  chart metadata
+frappehr/values.yaml                 image, replica and backup defaults
+frappehr/OlaresManifest.yaml         Olares app manifest and listing metadata
+frappehr/templates/                  deployments, services, secret, scripts, backup
+```
+
+## Operational commands
+
+```bash
+olares-cli profile list
+olares-cli market status frappehr -s upload
+olares-cli cluster pod list -n frappehr-<owner>
+olares-cli cluster container logs frappehr-<owner>/<pod>/init-frappehr
+olares-cli cluster container logs frappehr-<owner>/<pod>/backend
+olares-cli cluster container logs frappehr-<owner>/<pod>/mariadb
+olares-cli settings apps list
+```
+
+## Change log
+
+| Chart | App | Date | Notes |
+| --- | --- | --- | --- |
+| 1.0.0 | 16.60.2 | 2026-12-03 | Initial self-hosted Frappe HR 16 chart with ERPNext 16 base, bundled MariaDB 11.8 and Redis 7.4, persistent data, daily backups, public login, invite-only signup and multi-arch image |

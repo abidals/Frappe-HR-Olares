@@ -1,0 +1,26 @@
+image:
+  repository: ghcr.io/abidals/frappehr
+  tag: "v16.60.2"
+  pullPolicy: IfNotPresent
+
+mariadb:
+  image: "mariadb:11.8.10"
+
+redis:
+  image: "redis:7.4.12-alpine"
+
+site:
+  name: frappehr.local
+
+workloads:
+  frappehr:
+    replicaCount: 1
+  frappehr-mariadb:
+    replicaCount: 1
+  frappehr-redis:
+    replicaCount: 1
+
+backup:
+  enabled: true
+  schedule: "0 3 * * *"
+  retentionDays: 14

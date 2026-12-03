@@ -1,0 +1,6 @@
+.DS_Store
+dist/
+*.tgz
+.env
+*.log
+INSTALL-CREDENTIALS.txt

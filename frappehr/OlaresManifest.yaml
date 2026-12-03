@@ -1,0 +1,166 @@
+olaresManifest.version: '0.12.0'
+olaresManifest.type: app
+apiVersion: 'v3'
+
+workloadReplicas:
+  frappehr: 1
+  frappehr-mariadb: 1
+  frappehr-redis: 1
+
+metadata:
+  name: frappehr
+  appid: frappehr
+  title: Frappe HR
+  description: Open-source HR and payroll for employees, leave, attendance, recruitment, performance and expenses.
+  icon: https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/icon.png
+  version: '1.0.0'
+  categories:
+  - workspace
+  tags:
+  - hr
+  - hrms
+  - payroll
+  - employees
+  - attendance
+  - leave
+  - recruitment
+  - performance
+  - expenses
+  - people
+
+permission:
+  appData: true
+
+spec:
+  versionName: '16.60.2'
+  runAsUser: true
+  upgradeDescription: |
+    Initial self-hosted Frappe HR 16 release. Runs the official multi-arch
+    ERPNext 16 image with the Frappe HR app baked in, a bundled MariaDB 11.8
+    database and Redis 7.4, all stored in the app data volume so employees,
+    payroll, attendance and uploaded files survive chart upgrades and
+    reinstalls. A daily site backup (database and files) is written to the app
+    data volume.
+  developer: Frappe Technologies
+  website: https://frappe.io/hr
+  sourceCode: https://github.com/frappe/hrms
+  submitter: abidals
+  doc: https://docs.frappe.io/hr/introduction
+  license:
+  - text: GPL-3.0
+    url: https://github.com/frappe/hrms/blob/develop/license.txt
+  locale:
+  - en-US
+  - ar
+  - de-DE
+  - es-ES
+  - fr-FR
+  - hi-IN
+  - it-IT
+  - pt-BR
+  - tr-TR
+  - zh-CN
+  fullDescription: |
+    **Overview**
+    Frappe HR is a complete, open-source HR and payroll application built on
+    the Frappe framework and ERPNext. It covers the whole employee lifecycle:
+    onboarding, employee records, shifts and attendance, leave, expense
+    claims and advances, performance, recruitment, training, payroll, income
+    tax and full-and-final settlements.
+
+    This chart deploys Frappe HR 16 on your own Olares using a multi-arch
+    image built from the official ERPNext 16 image with the upstream Frappe
+    HR release baked in. MariaDB and Redis run inside the app and their data
+    lives in the app data volume, so the database and uploaded files are
+    preserved across chart upgrades and normal reinstalls. It is not the
+    Olares Market ERPNext build.
+
+    **Administrator account**
+    You choose the Administrator email and password on the install screen.
+    The site is created with those credentials on first start, so there is no
+    shared default password.
+
+    **Invite-only access**
+    The entrance is public so users can reach the Frappe HR login page, but
+    public self-signup is disabled. Add people from the User list and assign
+    roles, or use the employee onboarding flow to invite them. Only registered
+    or invited users can sign in.
+
+    **Feature List**
+    Employee lifecycle: employee records, onboarding, promotions, transfers,
+    separations and exit interviews.
+    Leave and attendance: leave policies, leave balances, holidays, shift
+    management, check-in and check-out with geolocation, and attendance
+    reports.
+    Payroll and taxation: salary structures, payroll runs, additional and
+    off-cycle salaries, salary slips, income tax slabs and declarations.
+    Expenses: expense claims, employee advances, multi-level approvals and
+    integration with ERPNext accounting.
+    Performance: appraisal cycles, goals, key result areas, self-appraisal and
+    feedback.
+    Recruitment: job openings, job applicants, interview scheduling and
+    onboarding.
+    Training: training programs, events and results.
+    Reports and dashboards: headcount, attendance, leave, payroll, expense and
+    HR analytics.
+
+    **Data & backups**
+    The Frappe HR site (including attachments), the MariaDB data directory and
+    the Redis queue are stored in the app data volume. A daily backup of the
+    site database and files is kept for 14 days. Data is retained on a normal
+    uninstall; only an explicit delete-data uninstall removes it.
+
+    **AI note**
+    Frappe HR 16 core does not ship a configurable OpenAI-compatible AI
+    endpoint or LLM feature, so this chart does not wire the Olares Router or
+    the local AI API. If you later add an AI app that supports a custom base
+    URL, point it at the Olares Router.
+  requiredMemory: 4Gi
+  limitedMemory: 16Gi
+  requiredDisk: 5Gi
+  limitedDisk: 50Gi
+  requiredCpu: 1.5
+  limitedCpu: 8
+  supportArch:
+  - amd64
+  - arm64
+  featuredImage: https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/screenshots/hrms-hero.png
+  promoteImage:
+  - https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/screenshots/hrms-appraisal.png
+  - https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/screenshots/hrms-attendance.png
+  - https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/screenshots/hrms-salary.png
+  - https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/screenshots/hrms-requisition.png
+  - https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/screenshots/hrms-pwa.png
+
+options:
+  allowMultipleInstall: true
+  apiTimeout: 0
+  allowedOutboundPorts:
+  - 465
+  - 587
+  dependencies:
+  - name: olares
+    type: system
+    version: '>=1.12.6-0'
+
+entrances:
+- name: frappehr
+  host: frappehr
+  port: 8080
+  title: Frappe HR
+  icon: https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/icon.png
+  openMethod: window
+  authLevel: public
+
+envs:
+- envName: ADMIN_EMAIL
+  required: true
+  type: email
+  editable: false
+  description: Frappe HR Administrator login email
+- envName: ADMIN_PASSWORD
+  required: true
+  type: password
+  editable: false
+  regex: '^.{12,}$'
+  description: Frappe HR Administrator password (minimum 12 characters)

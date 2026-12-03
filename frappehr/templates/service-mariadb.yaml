@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: frappehr-mariadb
+  namespace: "{{ .Release.Namespace }}"
+  labels:
+    app: frappehr-mariadb
+    app.kubernetes.io/name: frappehr
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  selector:
+    app: frappehr-mariadb
+  ports:
+  - name: mysql
+    port: 3306
+    targetPort: 3306
+    protocol: TCP
