@@ -2,5 +2,5 @@ apiVersion: v2
 name: frappehr
 description: "Frappe HR 16 — open-source HR and payroll for employees, leave, attendance, recruitment, performance and expenses (self-hosted Olares chart)."
 type: application
-version: 1.0.1
+version: 1.0.3
 appVersion: "16.60.2"

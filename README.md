@@ -37,8 +37,8 @@ in this chart and their data is kept in the app's own data volume.
 ### From a GitHub release
 
 ```bash
-curl -LO https://github.com/abidals/Frappe-HR-Olares/releases/download/v1.0.1/frappehr-1.0.1.tgz
-olares-cli market upload frappehr-1.0.1.tgz
+curl -LO https://github.com/abidals/Frappe-HR-Olares/releases/download/v1.0.3/frappehr-1.0.3.tgz
+olares-cli market upload frappehr-1.0.3.tgz
 ```
 
 Then open **Market → Local Sources → Upload → Frappe HR → Install** and enter
@@ -50,7 +50,7 @@ install time. Note that `--env` exposes the password to your process list and
 shell history:
 
 ```bash
-olares-cli market install frappehr -s upload --version 1.0.1 --watch \
+olares-cli market install frappehr -s upload --version 1.0.3 --watch \
   --env ADMIN_EMAIL=you@example.com \
   --env ADMIN_PASSWORD='choose-a-strong-password'
 ```
@@ -62,14 +62,14 @@ git clone https://github.com/abidals/Frappe-HR-Olares.git
 cd Frappe-HR-Olares
 olares-cli chart lint ./frappehr
 olares-cli chart package ./frappehr -o dist
-olares-cli market upload dist/frappehr-1.0.1.tgz
+olares-cli market upload dist/frappehr-1.0.3.tgz
 ```
 
 Then install `frappehr` from the Local Sources upload bucket as above.
 
 ### Image
 
-The chart uses the multi-arch image `ghcr.io/abidals/frappehr:v16.60.2-r2`.
+The chart uses the multi-arch image `ghcr.io/abidals/frappehr:v16.60.2-r4`.
 It is built from the official `frappe/erpnext:v16.62.0` image with the
 upstream Frappe HR `v16.60.2` release baked in.
 
@@ -96,7 +96,10 @@ After logging in:
    HR settings).
 2. Change the Administrator password if needed (`Settings → Users`).
 3. Add employees and users. Public signup is disabled; invite people from the
-   User list or use employee onboarding.
+   User list or use employee onboarding. Link each employee to their User in
+   the Employee record (`user_id`); the `/hrms` PWA only signs in users that
+   have an active Employee. The Administrator account has no Employee by
+   default, so use the Desk for setup and administration.
 4. Configure outgoing email (Settings → Email Account / Outgoing Mail Server)
    if you want Frappe HR to send notifications. SMTP ports 465 and 587 are
    allowed out of the sandbox.

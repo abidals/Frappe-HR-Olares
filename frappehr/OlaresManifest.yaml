@@ -13,7 +13,7 @@ metadata:
   title: Frappe HR
   description: Open-source HR and payroll for employees, leave, attendance, recruitment, performance and expenses.
   icon: https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/icon.png
-  version: '1.0.1'
+  version: '1.0.3'
   categories:
   - workspace
   tags:
@@ -35,12 +35,15 @@ spec:
   versionName: '16.60.2'
   runAsUser: true
   upgradeDescription: |
-    Initial self-hosted Frappe HR 16 release (image r2). Runs the official multi-arch
-    ERPNext 16 image with the Frappe HR app baked in, a bundled MariaDB 11.8
-    database and Redis 7.4, all stored in the app data volume so employees,
-    payroll, attendance and uploaded files survive chart upgrades and
-    reinstalls. A daily site backup (database and files) is written to the app
-    data volume.
+    Fixes realtime (Socket.IO) connections behind the public Olares hostname
+    by forwarding the correct Origin header and pointing the realtime service
+    at the local backend, removing the "Invalid origin" console error. Also
+    includes the image r3 fix for the unstyled Frappe login and desk pages on
+    amd64. Runs the official multi-arch ERPNext 16 image with the Frappe HR
+    app baked in, a bundled MariaDB 11.8 database and Redis 7.4, all stored
+    in the app data volume so employees, payroll, attendance and uploaded
+    files survive chart upgrades and reinstalls. A daily site backup
+    (database and files) is written to the app data volume.
   developer: Frappe Technologies
   website: https://frappe.io/hr
   sourceCode: https://github.com/frappe/hrms

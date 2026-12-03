@@ -8,12 +8,12 @@ this chart. Keep this file updated whenever the chart changes.
 | Field | Value |
 | --- | --- |
 | App name / id | `frappehr` |
-| Chart version | `1.0.1` |
+| Chart version | `1.0.3` |
 | Upstream app | Frappe HR 16 |
 | App version | `16.60.2` |
 | Base image | `frappe/erpnext:v16.62.0` (official, multi-arch) |
 | HRMS source | `https://github.com/frappe/hrms` branch/tag `v16.60.2` |
-| Published image | `ghcr.io/abidals/frappehr:v16.60.2-r2` (multi-arch) |
+| Published image | `ghcr.io/abidals/frappehr:v16.60.2-r4` (multi-arch) |
 | Database image | `mariadb:11.8.10` (official, multi-arch) |
 | Cache/queue image | `redis:7.4.12-alpine` (official, multi-arch) |
 | Architectures | `amd64`, `arm64` |
@@ -180,7 +180,7 @@ Build and push:
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --push \
-  -t ghcr.io/abidals/frappehr:v16.60.2-r2 \
+  -t ghcr.io/abidals/frappehr:v16.60.2-r4 \
   -t ghcr.io/abidals/frappehr:latest \
   -f image/Dockerfile image
 ```
@@ -283,28 +283,33 @@ release notes first and take a backup before changing the MariaDB image tag.
 
 ## Testing checklist
 
-Checked items were verified on a 1.0.1 test install on 2026-12-03 (amd64,
+Checked items were verified on a 1.0.3 test install on 2026-12-03 (amd64,
 Olares 1.12.8). Unchecked items still need a run, preferably after the setup
 wizard is completed.
 
 - [x] `olares-cli chart lint ./frappehr` passes.
-- [x] Image pulls anonymously from `ghcr.io/abidals/frappehr:v16.60.2-r2`.
+- [x] Image pulls anonymously from `ghcr.io/abidals/frappehr:v16.60.2-r4`.
 - [x] Pods reach `Running`: `frappehr` 8/8, `frappehr-mariadb` 3/3,
       `frappehr-redis` 3/3.
 - [x] `init-frappehr` completes and logs `Frappe HR initialization complete`.
 - [x] Login page loads at the app URL.
 - [x] Administrator login with the install-provided email/password succeeds.
-- [x] HR dashboard and at least one HRMS page load with their JS/CSS assets.
+- [x] The Frappe login page, Desk and Frappe HR PWA login page load with all
+      of their CSS/JS bundles (no 404s) and correctly sized logos on amd64.
+- [x] No Socket.IO `Invalid origin` errors in the browser console; realtime
+      connects through the public hostname.
 - [x] `bench --site frappehr.local list-apps` shows frappe, erpnext and hrms.
-- [ ] Setup wizard completes and a company is created.
+- [x] Setup wizard completes and a company is created.
+- [ ] An Employee is linked to a user and the Frappe HR PWA dashboard loads
+      for that employee.
 - [x] Upload and download attachments: 5 MiB and 100 MiB files were uploaded
       and downloaded through the public entrance with matching SHA-256 digests.
 - [x] Public signup is disabled on the login page.
 - [x] Scheduler is enabled (`bench --site frappehr.local scheduler status`).
 - [x] Restart the app (stop/resume): site, login, attachments and backups
       persist.
-- [x] Upgrade the chart from 1.0.0 to 1.0.1: site, database, attachments and
-      backups persist.
+- [x] Upgrade the chart from 1.0.0 to 1.0.1 and then to 1.0.3: site,
+      database, attachments and backups persist.
 - [x] Uninstall with app data kept and reinstall 1.0.1: site, database,
       Administrator login, attachments and backups persist.
 - [x] `frappehr-backup` produces a database dump and files tarball.
@@ -326,6 +331,11 @@ wizard is completed.
 - 2026-12-03: a pre-uninstall ToDo record and the backup files were still
   present after a full uninstall (data kept) and reinstall; the original
   Administrator password still logged in.
+- 2026-12-03: 1.0.3 on amd64: login CSS/JS all return 200, the login logo is
+  32x32, the Desk sidebar and logos render, and Playwright reports zero
+  console errors and zero failed requests. The Frappe HR PWA login page also
+  renders; the Administrator cannot enter the PWA because it has no linked
+  Employee, which is expected.
 
 ## Known limitations / future work
 
@@ -402,5 +412,7 @@ olares-cli settings apps list
 
 | Chart | App | Date | Notes |
 | --- | --- | --- | --- |
+| 1.0.3 | 16.60.2 | 2026-12-03 | Forward the public scheme/Host as the Socket.IO Origin and point the realtime service at `127.0.0.1:8000`, removing the `Invalid origin` error; image tag `v16.60.2-r4` |
+| 1.0.2 | 16.60.2 | 2026-12-03 | Keep each target architecture's built Frappe/ERPNext assets and merge only the HRMS bundles, fixing missing website/login/desk CSS on amd64; image tag `v16.60.2-r3` |
 | 1.0.1 | 16.60.2 | 2026-12-03 | Copy the generated `hrms/www/hrms.html` and `roster.html` from the asset stage so `/hrms` renders; image tag `v16.60.2-r2` |
 | 1.0.0 | 16.60.2 | 2026-12-03 | Initial self-hosted Frappe HR 16 chart with ERPNext 16 base, bundled MariaDB 11.8 and Redis 7.4, persistent data, daily backups, public login, invite-only signup and multi-arch image |

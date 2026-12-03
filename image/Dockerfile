@@ -24,29 +24,34 @@ RUN rm -rf sites/assets \
  && python3 - <<'PY'
 import json
 import os
-import shutil
 
-base = "/home/frappe/frappe-bench/assets"
 built = "/home/frappe/frappe-bench/sites/assets"
+out = "/home/frappe/frappe-bench/hrms-assets"
+os.makedirs(out, exist_ok=True)
 
 for name in ("assets.json", "assets-rtl.json"):
-    with open(os.path.join(base, name)) as f:
-        merged = json.load(f)
-    with open(os.path.join(built, name)) as f:
-        merged.update(json.load(f))
-    with open(os.path.join(base, name), "w") as f:
-        json.dump(merged, f, indent=1)
-
-for name in ("css", "js", "locale"):
-    shutil.copytree(os.path.join(built, name), os.path.join(base, name), dirs_exist_ok=True)
-
-shutil.rmtree(built)
+    src = os.path.join(built, name)
+    entries = json.load(open(src)) if os.path.exists(src) else {}
+    filtered = {
+        key: value
+        for key, value in entries.items()
+        if key.startswith("hrms.") or value.startswith("/assets/hrms/")
+    }
+    with open(os.path.join(out, name), "w") as f:
+        json.dump(filtered, f, indent=1)
+    print(f"{name}: kept {len(filtered)} HRMS asset entries")
 PY
 
 # Install Frappe HR for the target platform and graft in the prebuilt assets.
 FROM frappe/erpnext:${ERPNEXT_VERSION}
 
 ARG HRMS_VERSION
+
+# The stock template hardcodes the Origin header to the internal site name,
+# which the realtime service rejects when the app is served from a public
+# Olares hostname. Use the incoming forwarded scheme and Host instead.
+USER root
+RUN sed -i 's|proxy_set_header Origin .*|proxy_set_header Origin $proxy_x_forwarded_proto://$host;|' /templates/nginx/frappe.conf.template
 
 USER frappe
 WORKDIR /home/frappe/frappe-bench
@@ -57,11 +62,27 @@ RUN BENCH_DISABLE_UV=1 bench get-app --skip-assets --branch "${HRMS_VERSION}" ht
 COPY --from=assets /home/frappe/frappe-bench/apps/hrms/hrms/public/ /home/frappe/frappe-bench/apps/hrms/hrms/public/
 COPY --from=assets /home/frappe/frappe-bench/apps/hrms/hrms/www/ /home/frappe/frappe-bench/apps/hrms/hrms/www/
 COPY --from=assets /home/frappe/frappe-bench/apps/frappe/frappe/public/dist/page-island/ /home/frappe/frappe-bench/apps/frappe/frappe/public/dist/page-island/
-COPY --from=assets /home/frappe/frappe-bench/assets/assets.json /home/frappe/frappe-bench/assets/assets.json
-COPY --from=assets /home/frappe/frappe-bench/assets/assets-rtl.json /home/frappe/frappe-bench/assets/assets-rtl.json
-COPY --from=assets /home/frappe/frappe-bench/assets/locale/ /home/frappe/frappe-bench/assets/locale/
+COPY --from=assets /home/frappe/frappe-bench/hrms-assets/assets.json /tmp/hrms-assets.json
+COPY --from=assets /home/frappe/frappe-bench/hrms-assets/assets-rtl.json /tmp/hrms-assets-rtl.json
 
-RUN rm -rf /home/frappe/frappe-bench/assets/frappe /home/frappe/frappe-bench/assets/erpnext \
- && ln -s /home/frappe/frappe-bench/apps/frappe/frappe/public /home/frappe/frappe-bench/assets/frappe \
- && ln -s /home/frappe/frappe-bench/apps/erpnext/erpnext/public /home/frappe/frappe-bench/assets/erpnext \
- && ln -s /home/frappe/frappe-bench/apps/hrms/hrms/public /home/frappe/frappe-bench/assets/hrms
+# Keep the target base image's frappe/erpnext assets and assets.json intact:
+# their hashes differ between amd64 and arm64. Merge only the HRMS entries
+# built in the assets stage, then expose the HRMS public dir as /assets/hrms.
+RUN ln -s /home/frappe/frappe-bench/apps/hrms/hrms/public /home/frappe/frappe-bench/assets/hrms \
+ && python3 - <<'PY'
+import json
+import os
+
+assets = "/home/frappe/frappe-bench/assets"
+for name, src in (
+    ("assets.json", "/tmp/hrms-assets.json"),
+    ("assets-rtl.json", "/tmp/hrms-assets-rtl.json"),
+):
+    path = os.path.join(assets, name)
+    with open(path) as f:
+        merged = json.load(f)
+    with open(src) as f:
+        merged.update(json.load(f))
+    with open(path, "w") as f:
+        json.dump(merged, f, indent=1)
+PY
