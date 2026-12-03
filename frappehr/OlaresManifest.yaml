@@ -13,7 +13,7 @@ metadata:
   title: Frappe HR
   description: Open-source HR and payroll for employees, leave, attendance, recruitment, performance and expenses.
   icon: https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/icon.png
-  version: '1.0.0'
+  version: '1.0.1'
   categories:
   - workspace
   tags:
@@ -35,7 +35,7 @@ spec:
   versionName: '16.60.2'
   runAsUser: true
   upgradeDescription: |
-    Initial self-hosted Frappe HR 16 release. Runs the official multi-arch
+    Initial self-hosted Frappe HR 16 release (image r2). Runs the official multi-arch
     ERPNext 16 image with the Frappe HR app baked in, a bundled MariaDB 11.8
     database and Redis 7.4, all stored in the app data volume so employees,
     payroll, attendance and uploaded files survive chart upgrades and

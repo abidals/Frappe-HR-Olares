@@ -37,8 +37,8 @@ in this chart and their data is kept in the app's own data volume.
 ### From a GitHub release
 
 ```bash
-curl -LO https://github.com/abidals/Frappe-HR-Olares/releases/download/v1.0.0/frappehr-1.0.0.tgz
-olares-cli market upload frappehr-1.0.0.tgz
+curl -LO https://github.com/abidals/Frappe-HR-Olares/releases/download/v1.0.1/frappehr-1.0.1.tgz
+olares-cli market upload frappehr-1.0.1.tgz
 ```
 
 Then open **Market → Local Sources → Upload → Frappe HR → Install** and enter
@@ -50,7 +50,7 @@ install time. Note that `--env` exposes the password to your process list and
 shell history:
 
 ```bash
-olares-cli market install frappehr -s upload --version 1.0.0 --watch \
+olares-cli market install frappehr -s upload --version 1.0.1 --watch \
   --env ADMIN_EMAIL=you@example.com \
   --env ADMIN_PASSWORD='choose-a-strong-password'
 ```
@@ -62,14 +62,14 @@ git clone https://github.com/abidals/Frappe-HR-Olares.git
 cd Frappe-HR-Olares
 olares-cli chart lint ./frappehr
 olares-cli chart package ./frappehr -o dist
-olares-cli market upload dist/frappehr-1.0.0.tgz
+olares-cli market upload dist/frappehr-1.0.1.tgz
 ```
 
 Then install `frappehr` from the Local Sources upload bucket as above.
 
 ### Image
 
-The chart uses the multi-arch image `ghcr.io/abidals/frappehr:v16.60.2`.
+The chart uses the multi-arch image `ghcr.io/abidals/frappehr:v16.60.2-r2`.
 It is built from the official `frappe/erpnext:v16.62.0` image with the
 upstream Frappe HR `v16.60.2` release baked in.
 
@@ -118,8 +118,9 @@ days are removed. To take an immediate backup, trigger the CronJob manually
 or run the command inside the app container.
 
 The MariaDB root password is generated once and kept with the data. The
-Administrator password is stored in a Kubernetes Secret and is only read when
-the site is first created or updated.
+Administrator password is stored in a Kubernetes Secret and is only applied
+when the site is first created; changing it in the install dialog does not
+reset an existing site.
 
 ## Upgrade
 
@@ -141,6 +142,12 @@ For a Frappe HR or ERPNext version change, read the upstream release notes,
 take a backup, update the Dockerfile arguments and `image.tag`, rebuild the
 image, then bump the chart version. See the upgrade runbook in
 [PLAN-frappehr.md](PLAN-frappehr.md).
+
+To reinstall while keeping data, uninstall without `--delete-data` and install
+again with the same `ADMIN_EMAIL` and `ADMIN_PASSWORD`. The existing site keeps
+its Administrator password; the install dialog value only sets a password when
+the site is created. If the password was changed inside Frappe HR, keep using
+that password after reinstall, or reset it with `bench set-admin-password`.
 
 ## Access and users
 

@@ -8,12 +8,12 @@ this chart. Keep this file updated whenever the chart changes.
 | Field | Value |
 | --- | --- |
 | App name / id | `frappehr` |
-| Chart version | `1.0.0` |
+| Chart version | `1.0.1` |
 | Upstream app | Frappe HR 16 |
 | App version | `16.60.2` |
 | Base image | `frappe/erpnext:v16.62.0` (official, multi-arch) |
 | HRMS source | `https://github.com/frappe/hrms` branch/tag `v16.60.2` |
-| Published image | `ghcr.io/abidals/frappehr:v16.60.2` (multi-arch) |
+| Published image | `ghcr.io/abidals/frappehr:v16.60.2-r2` (multi-arch) |
 | Database image | `mariadb:11.8.10` (official, multi-arch) |
 | Cache/queue image | `redis:7.4.12-alpine` (official, multi-arch) |
 | Architectures | `amd64`, `arm64` |
@@ -180,7 +180,7 @@ Build and push:
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --push \
-  -t ghcr.io/abidals/frappehr:v16.60.2 \
+  -t ghcr.io/abidals/frappehr:v16.60.2-r2 \
   -t ghcr.io/abidals/frappehr:latest \
   -f image/Dockerfile image
 ```
@@ -283,28 +283,57 @@ release notes first and take a backup before changing the MariaDB image tag.
 
 ## Testing checklist
 
-- [ ] `olares-cli chart lint ./frappehr` passes.
-- [ ] Image pulls anonymously from `ghcr.io/abidals/frappehr:v16.60.2`.
-- [ ] Pods reach `Running`: `frappehr` 7/7, `frappehr-mariadb` 1/1,
-      `frappehr-redis` 1/1.
-- [ ] `init-frappehr` completes and logs `Frappe HR initialization complete`.
-- [ ] Login page loads at the app URL.
-- [ ] Administrator login with the install-provided email/password succeeds.
-- [ ] HR dashboard and at least one HRMS page load with their JS/CSS assets.
-- [ ] `bench --site frappehr.local list-apps` shows frappe, erpnext and hrms.
+Checked items were verified on a 1.0.1 test install on 2026-12-03 (amd64,
+Olares 1.12.8). Unchecked items still need a run, preferably after the setup
+wizard is completed.
+
+- [x] `olares-cli chart lint ./frappehr` passes.
+- [x] Image pulls anonymously from `ghcr.io/abidals/frappehr:v16.60.2-r2`.
+- [x] Pods reach `Running`: `frappehr` 8/8, `frappehr-mariadb` 3/3,
+      `frappehr-redis` 3/3.
+- [x] `init-frappehr` completes and logs `Frappe HR initialization complete`.
+- [x] Login page loads at the app URL.
+- [x] Administrator login with the install-provided email/password succeeds.
+- [x] HR dashboard and at least one HRMS page load with their JS/CSS assets.
+- [x] `bench --site frappehr.local list-apps` shows frappe, erpnext and hrms.
 - [ ] Setup wizard completes and a company is created.
-- [ ] Upload and download an attachment (small and >100 MB).
-- [ ] Public signup is disabled on the login page.
-- [ ] Scheduler is enabled (`bench --site frappehr.local scheduler status`).
-- [ ] Restart the app pod: site, login and attachments persist.
-- [ ] Upgrade the chart: site, database, attachments and backups persist.
-- [ ] `frappehr-backup` produces a database dump and files tarball.
-- [ ] `Data/frappehr/secrets/db-root-password` is present after reinstall.
-- [ ] No MariaDB/Redis port is reachable from outside the cluster.
+- [x] Upload and download attachments: 5 MiB and 100 MiB files were uploaded
+      and downloaded through the public entrance with matching SHA-256 digests.
+- [x] Public signup is disabled on the login page.
+- [x] Scheduler is enabled (`bench --site frappehr.local scheduler status`).
+- [x] Restart the app (stop/resume): site, login, attachments and backups
+      persist.
+- [x] Upgrade the chart from 1.0.0 to 1.0.1: site, database, attachments and
+      backups persist.
+- [x] Uninstall with app data kept and reinstall 1.0.1: site, database,
+      Administrator login, attachments and backups persist.
+- [x] `frappehr-backup` produces a database dump and files tarball.
+- [x] `Data/frappehr/secrets/db-root-password` is present (0600, uid 1000)
+      after stop/resume and after reinstall.
+- [x] No MariaDB/Redis port is reachable from outside the cluster: both
+      Services are default ClusterIP and the manifest exposes only the
+      frontend entrance.
+
+### Verification log
+
+- 2026-12-03: 1.0.1 installed from the uploaded chart; all pods `Running`,
+  `/hrms` and `/login` return 200, signup disabled and scheduler enabled.
+- 2026-12-03: 5 MiB and 100 MiB attachment round-trips through
+  `https://<app-host>/api/method/upload_file` succeeded and SHA-256 matched;
+  the test File records were deleted afterwards.
+- 2026-12-03: manual `bench backup --with-files` produced a 1.2 MiB database
+  dump plus public and private file tarballs.
+- 2026-12-03: a pre-uninstall ToDo record and the backup files were still
+  present after a full uninstall (data kept) and reinstall; the original
+  Administrator password still logged in.
 
 ## Known limitations / future work
 
 - One site (`frappehr.local`) per install. Multi-site hosting is not exposed.
+- The Administrator password is set only when the site is first created. On
+  reinstall, the existing site keeps the password it already has; the install
+  dialog value does not reset it. Reinstall with the original credential or
+  reset it with `bench --site frappehr.local set-admin-password`.
 - Single backend pod with fixed workers (`GUNICORN_WORKERS=2`). For a larger
   team, raise the worker count or split workers into separate Deployments;
   keep the same `sites` volume and Recreate strategy.
@@ -373,4 +402,5 @@ olares-cli settings apps list
 
 | Chart | App | Date | Notes |
 | --- | --- | --- | --- |
+| 1.0.1 | 16.60.2 | 2026-12-03 | Copy the generated `hrms/www/hrms.html` and `roster.html` from the asset stage so `/hrms` renders; image tag `v16.60.2-r2` |
 | 1.0.0 | 16.60.2 | 2026-12-03 | Initial self-hosted Frappe HR 16 chart with ERPNext 16 base, bundled MariaDB 11.8 and Redis 7.4, persistent data, daily backups, public login, invite-only signup and multi-arch image |

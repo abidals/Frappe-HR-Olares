@@ -15,6 +15,7 @@ permissions:
 
 env:
   IMAGE: ghcr.io/abidals/frappehr
+  IMAGE_TAG: v16.60.2-r2
   ERPNEXT_VERSION: v16.62.0
   HRMS_VERSION: v16.60.2
 
@@ -47,7 +48,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ env.IMAGE }}:${{ env.HRMS_VERSION }}
+            ${{ env.IMAGE }}:${{ env.IMAGE_TAG }}
             ${{ env.IMAGE }}:latest
           build-args: |
             ERPNEXT_VERSION=${{ env.ERPNEXT_VERSION }}
