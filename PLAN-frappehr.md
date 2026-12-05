@@ -8,7 +8,7 @@ this chart. Keep this file updated whenever the chart changes.
 | Field | Value |
 | --- | --- |
 | App name / id | `frappehr` |
-| Chart version | `1.0.3` |
+| Chart version | `1.0.5` |
 | Upstream app | Frappe HR 16 |
 | App version | `16.60.2` |
 | Base image | `frappe/erpnext:v16.62.0` (official, multi-arch) |
@@ -64,7 +64,7 @@ Deployment frappehr-redis (1 replica, Recreate)
   redis            (redis:7.4.12-alpine, uid 1000, AOF)
         +--> /data/redis                     <- Data/frappehr/redis
 
-CronJob frappehr-backup (daily 03:00)
+CronJob frappehr-site-backup (daily 03:00, no mesh/Linkerd sidecars)
         +--> bench --site frappehr.local backup --with-files
         +--> Data/frappehr/sites/frappehr.local/private/backups, 14-day retention
 ```
@@ -93,8 +93,13 @@ CronJob frappehr-backup (daily 03:00)
   site creation, ERPNext + Frappe HR install, scheduler and security settings).
 - **Secret `<release>-auth`** — the Administrator email and password from the
   install screen. Marked `helm.sh/resource-policy: keep`.
-- **CronJob `frappehr-backup`** — daily `bench` backup with files, 14-day
-  retention. Not part of `workloadReplicas` (it is not replica-controlled).
+- **CronJob `frappehr-site-backup`** — daily `bench` backup with files, 14-day
+  retention. The pod template sets `gateway.olares.io/shared-caller-outbound:
+  "false"` and `linkerd.io/inject: disabled` so Olares does not inject the
+  Linkerd/mesh sidecars that previously kept the Job running after the backup
+  finished. A 30-minute `activeDeadlineSeconds` and one-hour
+  `ttlSecondsAfterFinished` bound failures and clean up old Jobs. Not part of
+  `workloadReplicas` (it is not replica-controlled).
 
 ## Key decisions
 
@@ -220,8 +225,11 @@ bench --site frappehr.local backup --with-files
 ```
 
 The CronJob runs daily at 03:00 and prunes backups older than 14 days. To force
-one, trigger the `frappehr-backup` CronJob or run the command inside the app
-container.
+one, run the command inside the app container. The backup Job deliberately
+excludes the Olares mesh/Linkerd sidecars; without that, the sidecars stay
+running after the backup finishes and the Job never reaches `Completed`,
+blocking every later run under `concurrencyPolicy: Forbid`. The Job also has a
+30-minute deadline and one-hour TTL cleanup as a safety net.
 
 Restore (manual, admin operation):
 
@@ -283,9 +291,9 @@ release notes first and take a backup before changing the MariaDB image tag.
 
 ## Testing checklist
 
-Checked items were verified on a 1.0.3 test install on 2026-12-03 (amd64,
-Olares 1.12.8). Unchecked items still need a run, preferably after the setup
-wizard is completed.
+Checked items were verified across 1.0.1-1.0.5 on amd64 (Olares 1.12.8);
+the backup Job fix was verified on 1.0.5 on 2026-12-05. Unchecked items still
+need a run, preferably after the setup wizard is completed.
 
 - [x] `olares-cli chart lint ./frappehr` passes.
 - [x] Image pulls anonymously from `ghcr.io/abidals/frappehr:v16.60.2-r4`.
@@ -308,11 +316,13 @@ wizard is completed.
 - [x] Scheduler is enabled (`bench --site frappehr.local scheduler status`).
 - [x] Restart the app (stop/resume): site, login, attachments and backups
       persist.
-- [x] Upgrade the chart from 1.0.0 to 1.0.1 and then to 1.0.3: site,
+- [x] Upgrade the chart from 1.0.0 to 1.0.1 and then to 1.0.5: site,
       database, attachments and backups persist.
 - [x] Uninstall with app data kept and reinstall 1.0.1: site, database,
       Administrator login, attachments and backups persist.
-- [x] `frappehr-backup` produces a database dump and files tarball.
+- [x] Scheduled `frappehr-site-backup` Job reaches `1/1 Complete` with only
+      the `backup` container (no Linkerd/mesh sidecars) and produces a database
+      dump plus files tarballs; the manual command also works.
 - [x] `Data/frappehr/secrets/db-root-password` is present (0600, uid 1000)
       after stop/resume and after reinstall.
 - [x] No MariaDB/Redis port is reachable from outside the cluster: both
@@ -336,6 +346,12 @@ wizard is completed.
   console errors and zero failed requests. The Frappe HR PWA login page also
   renders; the Administrator cannot enter the PWA because it has no linked
   Employee, which is expected.
+- 2026-12-05: 1.0.5 backup fix verified: the new `frappehr-site-backup`
+  Job completed `1/1` in 5 seconds, its pod had only the `backup` container
+  (no Linkerd/mesh sidecars), and it wrote a 1.3 MiB database dump plus public
+  and private file tarballs. The previously stuck `frappehr-backup-29939220`
+  Job was removed by renaming the CronJob; the schedule was restored to the
+  daily 03:00 run.
 
 ## Known limitations / future work
 
@@ -353,6 +369,12 @@ wizard is completed.
   and Frappe logs/caches. The containers are still non-root with all
   capabilities dropped.
 - Restore is a manual admin procedure; there is no in-app restore button.
+- Backup files live on the same app volume; there is no offsite copy or
+  restore drill yet.
+- The backup Job depends on the Olares `shared-caller-outbound` escape label
+  to keep mesh/Linkerd sidecars out. If a future Olares release changes that
+  behavior, the Job may fail again; the deadline and TTL prevent it from
+  blocking future runs indefinitely.
 - No automated CI in the repo yet. The workflow template is ready but must be
   added to `.github/workflows/` by a token with workflow scope.
 - The GHCR package must be made public manually; GitHub has no API for package
@@ -412,6 +434,8 @@ olares-cli settings apps list
 
 | Chart | App | Date | Notes |
 | --- | --- | --- | --- |
+| 1.0.5 | 16.60.2 | 2026-12-05 | Keep Olares mesh/Linkerd sidecars out of the backup Job, add `activeDeadlineSeconds`/`ttlSecondsAfterFinished`, and rename the CronJob to `frappehr-site-backup`; scheduled backup completes `1/1` instead of hanging. Image unchanged at `v16.60.2-r4` |
+| 1.0.4 | 16.60.2 | 2026-12-05 | Internal validation build with a 5-minute backup schedule used to prove the sidecar fix; not published |
 | 1.0.3 | 16.60.2 | 2026-12-03 | Forward the public scheme/Host as the Socket.IO Origin and point the realtime service at `127.0.0.1:8000`, removing the `Invalid origin` error; image tag `v16.60.2-r4` |
 | 1.0.2 | 16.60.2 | 2026-12-03 | Keep each target architecture's built Frappe/ERPNext assets and merge only the HRMS bundles, fixing missing website/login/desk CSS on amd64; image tag `v16.60.2-r3` |
 | 1.0.1 | 16.60.2 | 2026-12-03 | Copy the generated `hrms/www/hrms.html` and `roster.html` from the asset stage so `/hrms` renders; image tag `v16.60.2-r2` |

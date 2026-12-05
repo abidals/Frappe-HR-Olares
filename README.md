@@ -37,8 +37,8 @@ in this chart and their data is kept in the app's own data volume.
 ### From a GitHub release
 
 ```bash
-curl -LO https://github.com/abidals/Frappe-HR-Olares/releases/download/v1.0.3/frappehr-1.0.3.tgz
-olares-cli market upload frappehr-1.0.3.tgz
+curl -LO https://github.com/abidals/Frappe-HR-Olares/releases/download/v1.0.5/frappehr-1.0.5.tgz
+olares-cli market upload frappehr-1.0.5.tgz
 ```
 
 Then open **Market → Local Sources → Upload → Frappe HR → Install** and enter
@@ -50,7 +50,7 @@ install time. Note that `--env` exposes the password to your process list and
 shell history:
 
 ```bash
-olares-cli market install frappehr -s upload --version 1.0.3 --watch \
+olares-cli market install frappehr -s upload --version 1.0.5 --watch \
   --env ADMIN_EMAIL=you@example.com \
   --env ADMIN_PASSWORD='choose-a-strong-password'
 ```
@@ -62,7 +62,7 @@ git clone https://github.com/abidals/Frappe-HR-Olares.git
 cd Frappe-HR-Olares
 olares-cli chart lint ./frappehr
 olares-cli chart package ./frappehr -o dist
-olares-cli market upload dist/frappehr-1.0.3.tgz
+olares-cli market upload dist/frappehr-1.0.5.tgz
 ```
 
 Then install `frappehr` from the Local Sources upload bucket as above.
@@ -115,10 +115,12 @@ After logging in:
 | Daily backups | `Data/frappehr/sites/frappehr.local/private/backups` | Yes | Yes (unless `--delete-data`) |
 | MariaDB root password | `Data/frappehr/secrets/db-root-password` | Yes | Yes (unless `--delete-data`) |
 
-A backup is written daily at 03:00 by the `frappehr-backup` CronJob using
+A backup is written daily at 03:00 by the `frappehr-site-backup` CronJob using
 `bench --site frappehr.local backup --with-files`, and files older than 14
-days are removed. To take an immediate backup, trigger the CronJob manually
-or run the command inside the app container.
+days are removed. The Job is labeled to keep Olares mesh/Linkerd sidecars out,
+so it reaches `Completed` instead of hanging and blocking future runs; it also
+has a 30-minute deadline and one-hour TTL cleanup. To take an immediate
+backup, run the command inside the app container.
 
 The MariaDB root password is generated once and kept with the data. The
 Administrator password is stored in a Kubernetes Secret and is only applied

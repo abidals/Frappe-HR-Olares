@@ -2,7 +2,7 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: frappehr-backup
+  name: frappehr-site-backup
   namespace: "{{ .Release.Namespace }}"
   labels:
     app: frappehr
@@ -11,17 +11,26 @@ metadata:
 spec:
   schedule: {{ .Values.backup.schedule | quote }}
   concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
       backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 3600
       template:
         metadata:
           labels:
-            app: frappehr-backup
+            app: frappehr-site-backup
             app.kubernetes.io/name: frappehr
             app.kubernetes.io/instance: {{ .Release.Name }}
+            # Olares escape hatch: do not inject linkerd/mesh sidecars into
+            # this short-lived Job, otherwise it never reaches Completed and
+            # blocks the next scheduled backup.
+            gateway.olares.io/shared-caller-outbound: "false"
+          annotations:
+            linkerd.io/inject: disabled
         spec:
           restartPolicy: OnFailure
           enableServiceLinks: false
