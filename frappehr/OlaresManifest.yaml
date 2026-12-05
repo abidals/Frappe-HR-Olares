@@ -13,7 +13,7 @@ metadata:
   title: Frappe Suite
   description: ERPNext, HR, CRM, Helpdesk, Wiki and Insights in one self-hosted workspace.
   icon: https://raw.githubusercontent.com/abidals/Frappe-HR-Olares/main/icon.png
-  version: '1.1.1'
+  version: '1.1.2'
   categories:
   - workspace
   tags:
@@ -24,6 +24,8 @@ metadata:
   - helpdesk
   - wiki
   - analytics
+  - ai
+  - flow
   - payroll
   - employees
   - attendance
@@ -43,8 +45,10 @@ spec:
     Adds Frappe CRM, Helpdesk, Wiki and Insights to the existing Frappe site
     and introduces a shared /hub portal with one login for ERPNext, HR, CRM,
     Helpdesk, Wiki, Insights and Desk. All apps share the same site, database,
-    users and daily backups; there are no separate Olares apps or links. The
-    image also keeps the 1.0.5 backup fix and the earlier asset/Socket.IO fixes.
+    users and daily backups; there are no separate Olares apps or links. This
+    update also runs Frappe's built-in Flow AI daemon in a restarted-with-the-pod
+    sidecar, so /flow no longer loses its local socket after a restart. The
+    image keeps the 1.0.5 backup fix and the earlier asset/Socket.IO fixes.
   developer: Frappe Technologies
   website: https://frappe.io
   sourceCode: https://github.com/abidals/Frappe-HR-Olares
@@ -71,7 +75,8 @@ spec:
     Frappe Suite runs ERPNext, Frappe HR, Frappe CRM, Frappe Helpdesk,
     Frappe Wiki and Frappe Insights on one Frappe site. Accounting, stock,
     sales, purchasing, projects, employees, payroll, leads, support tickets,
-    documentation and dashboards share one login, one database and one backup.
+    documentation, dashboards and Flow AI share one login, one database and one
+    backup.
 
     **Included applications**
     ERPNext: accounting, selling, buying, stock, manufacturing, projects,

@@ -157,6 +157,8 @@ spec:
           mountPath: /home/frappe/frappe-bench/sites
         - name: logs
           mountPath: /home/frappe/frappe-bench/logs
+        - name: flow-runtime
+          mountPath: /home/frappe/frappe-bench/flow-server
         - name: tmp
           mountPath: /tmp
         resources:
@@ -166,6 +168,45 @@ spec:
           limits:
             cpu: "2"
             memory: 3Gi
+      - name: flow-server
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        args:
+        - bench
+        - flow-server
+        - serve
+        env:
+        - name: FLOW_SERVER_MANAGER
+          value: "supervisor"
+        - name: FRAPPE_REDIS_CACHE
+          value: "redis://frappehr-redis:6379/0"
+        - name: FRAPPE_REDIS_QUEUE
+          value: "redis://frappehr-redis:6379/1"
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: sites
+          mountPath: /home/frappe/frappe-bench/sites
+        - name: logs
+          mountPath: /home/frappe/frappe-bench/logs
+        - name: flow-runtime
+          mountPath: /home/frappe/frappe-bench/flow-server
+        - name: tmp
+          mountPath: /tmp
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi
       - name: frontend
         image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
         imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -398,6 +439,10 @@ spec:
       - name: logs
         hostPath:
           path: "{{ .Values.userspace.appData }}/logs"
+          type: DirectoryOrCreate
+      - name: flow-runtime
+        hostPath:
+          path: "{{ .Values.userspace.appData }}/flow-runtime"
           type: DirectoryOrCreate
       - name: scripts
         configMap:

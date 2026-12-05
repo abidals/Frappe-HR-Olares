@@ -12,7 +12,7 @@ data:
     #!/bin/sh
     set -eu
 
-    mkdir -p /data/mariadb /data/sites /data/logs /data/backups /data/redis /data/secrets
+    mkdir -p /data/mariadb /data/sites /data/logs /data/backups /data/redis /data/secrets /data/flow-runtime
 
     # Generate the MariaDB root password once and keep it with the data. Every
     # pod runs this script; the mkdir lock makes the first writer authoritative
@@ -39,7 +39,7 @@ data:
       fi
     fi
 
-    for d in /data/mariadb /data/sites /data/logs /data/backups /data/redis /data/secrets; do
+    for d in /data/mariadb /data/sites /data/logs /data/backups /data/redis /data/secrets /data/flow-runtime; do
       chown 1000:1000 "$d"
     done
     for d in /etc/nginx/conf.d /var/cache/nginx /var/lib/nginx /run; do

@@ -42,6 +42,7 @@ Deployment frappehr (1 replica, strategy Recreate)
   init-frappehr    (frappehr image, uid 1000; config, site creation, all app install, migrate)
   frontend         (frappehr image, nginx, uid 1000, :8080)
   backend          (frappehr image, gunicorn, uid 1000, :8000)
+  flow-server      (frappehr image, bench flow-server serve, UDS + callbacks)
   websocket        (frappehr image, node socketio, uid 1000, :9000)
   queue-short      (frappehr image, bench worker, uid 1000)
   queue-long       (frappehr image, bench worker, uid 1000)
@@ -158,9 +159,10 @@ CronJob frappehr-site-backup (daily 03:00, no mesh/Linkerd sidecars)
     `max_file_size=2147483648` (2 GiB). This covers normal attachments, CVs,
     payroll exports and backup downloads without the 15-second entrance proxy
     cutoff.
-12. **No local AI API integration.** The chart does not wire the Olares Router
-    or a local AI endpoint. Optional AI features inside the installed apps
-    stay disabled unless an external provider is configured by the user.
+12. **No preconfigured AI provider.** Frappe's built-in Flow assistant is
+    served at `/flow` and its daemon runs in the `flow-server` sidecar. The
+    chart does not wire the Olares Router or store a provider credential; the
+    user adds a Flow Provider/Model and any base URL in the app.
 13. **One portal, one Olares entrance.** The root URL redirects to login with
     `redirect-to=/hub`; the Hub lists the installed apps. There are no separate
     Olares apps or entrances for CRM, Helpdesk, Wiki or Insights, and all apps
@@ -382,6 +384,12 @@ need a run, preferably after the setup wizard is completed.
   and private file tarballs. The previously stuck `frappehr-backup-29939220`
   Job was removed by renaming the CronJob; the schedule was restored to the
   daily 03:00 run.
+- 2026-12-06: 1.1.2 fixed Flow's missing daemon after a pod restart: the
+  `flow-server` sidecar is running, `/home/frappe/frappe-bench/flow-server/flow.sock`
+  exists, and `bench flow-server status` reports `frappehr.local`. A test chat
+  reached the selected model and returned an assistant reply after correcting
+  the Flow Model ID to the provider-qualified
+  `custom_openai/lmsnateq/qwen4-35b-a3b-mlx-serve`.
 - 2026-12-05: 1.1.1 suite verified on amd64: upgraded from 1.0.5 with data
   kept. `list-apps` shows all eight apps; `/hub`, CRM, Helpdesk, Wiki
   (`/wiki-app`), Insights, HR and Desk render with zero console errors and zero
@@ -465,7 +473,7 @@ image/github-actions-build-image.yml GitHub Actions workflow template
 frappehr/Chart.yaml                  chart metadata
 frappehr/values.yaml                 image, replica and backup defaults
 frappehr/OlaresManifest.yaml         Olares app manifest and listing metadata
-frappehr/templates/                  deployments, services, secret, scripts, backup
+frappehr/templates/                  deployments (including flow-server), services, scripts, backup
 ```
 
 ## Operational commands
@@ -484,6 +492,7 @@ olares-cli settings apps list
 
 | Chart | App | Date | Notes |
 | --- | --- | --- | --- |
+| 1.1.2 | 16.62.0 | 2026-12-06 | Run the built-in Flow agent daemon as a sidecar sharing `/home/frappe/frappe-bench/flow-server` with the backend, fixing `flow server unreachable` after a pod restart; image unchanged at `v16.62.0-suite-r2` |
 | 1.1.1 | 16.62.0 | 2026-12-05 | Fix the Hub Wiki link to `/wiki-app`; image `v16.62.0-suite-r2` |
 | 1.1.0 | 16.62.0 | 2026-12-05 | Add CRM 16.7.0, Helpdesk 16.3.0, Wiki 3.6.0 and Insights 3.50.0-dev on the same site, install Telephony as Helpdesk's dependency, add the `/hub` portal and set it as the home page; image `v16.62.0-suite-r1` (internal) |
 | 1.0.5 | 16.60.2 | 2026-12-05 | Keep Olares mesh/Linkerd sidecars out of the backup Job, add `activeDeadlineSeconds`/`ttlSecondsAfterFinished`, and rename the CronJob to `frappehr-site-backup`; scheduled backup completes `1/1` instead of hanging. Image unchanged at `v16.60.2-r4` |

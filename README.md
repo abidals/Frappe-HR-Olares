@@ -36,8 +36,8 @@ and published from your own GitHub repository.
 - Olares `>= 1.12.6`
 - A node with `amd64` or `arm64`
 - `olares-cli` logged in (`olares-cli profile list`)
-- Roughly 4 GiB of RAM free and 5 GiB of disk for a small team; more RAM helps
-  when Insights or many users are active
+- Roughly 5 GiB of RAM free and 5 GiB of disk for a small team; more RAM helps
+  when Insights, Flow or many users are active
 
 No separate database or Redis app is required. MariaDB and Redis are included
 in this chart and their data is kept in the app's own data volume.
@@ -47,8 +47,8 @@ in this chart and their data is kept in the app's own data volume.
 ### From a GitHub release
 
 ```bash
-curl -LO https://github.com/abidals/Frappe-HR-Olares/releases/download/v1.1.1/frappehr-1.1.1.tgz
-olares-cli market upload frappehr-1.1.1.tgz
+curl -LO https://github.com/abidals/Frappe-HR-Olares/releases/download/v1.1.2/frappehr-1.1.2.tgz
+olares-cli market upload frappehr-1.1.2.tgz
 ```
 
 Then open **Market → Local Sources → Upload → Frappe Suite → Install** and
@@ -60,7 +60,7 @@ install time. Note that `--env` exposes the password to your process list and
 shell history:
 
 ```bash
-olares-cli market install frappehr -s upload --version 1.1.1 --watch \
+olares-cli market install frappehr -s upload --version 1.1.2 --watch \
   --env ADMIN_EMAIL=you@example.com \
   --env ADMIN_PASSWORD='choose-a-strong-password'
 ```
@@ -72,7 +72,7 @@ git clone https://github.com/abidals/Frappe-HR-Olares.git
 cd Frappe-HR-Olares
 olares-cli chart lint ./frappehr
 olares-cli chart package ./frappehr -o dist
-olares-cli market upload dist/frappehr-1.1.1.tgz
+olares-cli market upload dist/frappehr-1.1.2.tgz
 ```
 
 Then install `frappehr` from the Local Sources upload bucket as above.
@@ -108,6 +108,7 @@ backups. Open `/hub` after login for the portal; it links to:
 | Frappe Helpdesk | `/helpdesk` | Support tickets and customer portal |
 | Frappe Wiki | `/wiki-app` | Documentation and knowledge spaces |
 | Frappe Insights | `/insights` | Dashboards and analytics |
+| Frappe Flow | `/flow` | Built-in AI agents and chat; add a provider and model first |
 | Frappe Desk | `/desk` | App switcher, settings and permissions |
 
 There is one Olares tile and one entrance. The apps do not get separate Olares
@@ -132,15 +133,17 @@ After logging in:
    when available.
 5. Create Wiki spaces and pages for internal procedures and policies.
 6. Open Insights to use the demo data or connect a data source.
-7. Add employees and users. Public signup is disabled; invite people from the
+7. Open Flow at `/flow` and add a provider and model if you want to use the
+   built-in AI assistant. The provider must be reachable from the app.
+8. Add employees and users. Public signup is disabled; invite people from the
    User list or use employee onboarding. Link each employee to their User in
    the Employee record (`user_id`); the `/hrms` PWA only signs in users that
    have an active Employee. The Administrator account has no Employee by
    default, so use the Desk for setup and administration.
-8. Configure outgoing email (Settings → Email Account / Outgoing Mail Server)
+9. Configure outgoing email (Settings → Email Account / Outgoing Mail Server)
    if you want notifications. SMTP ports 465 and 587 are allowed out of the
    sandbox.
-9. Set up leave policies, shifts, payroll structures and tax slabs as needed.
+10. Set up leave policies, shifts, payroll structures and tax slabs as needed.
 
 ## Data, storage and backups
 
@@ -150,6 +153,7 @@ After logging in:
 | MariaDB data directory | `Data/frappehr/mariadb` | Yes | Yes (unless `--delete-data`) |
 | Redis queue (AOF) | `Data/frappehr/redis` | Yes | Yes (unless `--delete-data`) |
 | Daily backups | `Data/frappehr/sites/frappehr.local/private/backups` | Yes | Yes (unless `--delete-data`) |
+| Flow sessions | `Data/frappehr/sites/frappehr.local/private/flow` and `sites/flow-server` | Yes | Yes (unless `--delete-data`) |
 | MariaDB root password | `Data/frappehr/secrets/db-root-password` | Yes | Yes (unless `--delete-data`) |
 
 A backup is written daily at 03:00 by the `frappehr-site-backup` CronJob using
@@ -203,11 +207,17 @@ Wiki Manager, Insights User, etc.). Manage them under **Users and
 Permissions** and give each person the least privilege they need. The
 Administrator account is a System Manager in every app.
 
-## AI note
+## Flow AI note
 
-The chart does not wire the Olares Router or a local AI API. Optional AI
-features inside individual apps stay disabled unless you configure an
-external provider yourself.
+Flow is built into Frappe and runs at `/flow`. Add a Flow Provider and Flow
+Model inside the app; for a local provider, set its base URL. The chart does
+not preconfigure the Olares Router or any provider, so AI requests fail with a
+provider error until you supply a reachable endpoint and credential.
+
+Flow chat also needs its bench-local agent daemon. This chart runs that daemon
+in the `flow-server` container and restarts it with the pod. A stale or absent
+Unix socket produces `flow server unreachable: ConnectError: [Errno 2]`; check
+the container and `bench flow-server status` if it appears.
 
 ## Security
 
@@ -240,6 +250,22 @@ olares-cli settings apps list
 If the image cannot be pulled, confirm the GHCR package is public and that
 `image.repository` / `image.tag` in `frappehr/values.yaml` match the published
 tags.
+
+### Flow AI shows “flow server unreachable”
+
+Flow does not only call the AI provider; it also uses a local agent daemon.
+Check the sidecar and its socket:
+
+```bash
+olares-cli cluster pod list -n frappehr-<owner>
+olares-cli cluster container logs frappehr-<owner>/<pod>/flow-server
+olares-cli cluster pod exec frappehr-<owner>/<pod> -c backend -- bench flow-server status
+```
+
+If needed, start it once with `bench flow-server start`. A provider or model
+selection by itself does not start this daemon. A provider URL/credential
+problem normally returns 401/404/connection errors from the provider, not
+`Errno 2` for the local socket.
 
 If the first start takes longer than the init container's readiness window,
 watch `init-frappehr`; it installs ERPNext, HR, Telephony, CRM, Helpdesk, Wiki
