@@ -56,9 +56,12 @@ data:
 
     cd /home/frappe/frappe-bench
     mkdir -p sites logs
-    if [ ! -f sites/apps.txt ]; then
-      ls -1 apps > sites/apps.txt
-    fi
+    touch sites/apps.txt
+    for app in frappe erpnext hrms telephony crm helpdesk wiki insights; do
+      if [ -d "apps/${app}" ] && ! grep -qx "${app}" sites/apps.txt; then
+        echo "${app}" >> sites/apps.txt
+      fi
+    done
     if [ ! -f sites/common_site_config.json ]; then
       printf '{}\n' > sites/common_site_config.json
     fi
@@ -91,7 +94,7 @@ data:
     bench set-config -g chromium_path /usr/lib/chromium/chromium-headless-shell
 
     if [ ! -f "sites/${SITE_NAME}/site_config.json" ]; then
-      echo "Creating Frappe HR site ${SITE_NAME}"
+      echo "Creating Frappe Suite site ${SITE_NAME}"
       bench new-site "$SITE_NAME" \
         --mariadb-user-host-login-scope='%' \
         --admin-password="$ADMIN_PASSWORD" \
@@ -101,15 +104,20 @@ data:
         --db-port="$DB_PORT" \
         --install-app erpnext \
         --install-app hrms \
+        --install-app telephony \
+        --install-app crm \
+        --install-app helpdesk \
+        --install-app wiki \
+        --install-app insights \
         --set-default
     else
-      echo "Frappe HR site ${SITE_NAME} already exists; keeping its data"
-      if ! bench --site "$SITE_NAME" list-apps 2>/dev/null | grep -qE '^erpnext([[:space:]]|$)'; then
-        bench --site "$SITE_NAME" install-app erpnext
-      fi
-      if ! bench --site "$SITE_NAME" list-apps 2>/dev/null | grep -qE '^hrms([[:space:]]|$)'; then
-        bench --site "$SITE_NAME" install-app hrms
-      fi
+      echo "Frappe suite site ${SITE_NAME} already exists; keeping its data"
+      for app in erpnext hrms telephony crm helpdesk wiki insights; do
+        if ! bench --site "$SITE_NAME" list-apps 2>/dev/null | grep -qE "^${app}([[:space:]]|$)"; then
+          echo "Installing ${app}..."
+          bench --site "$SITE_NAME" install-app "${app}"
+        fi
+      done
     fi
 
     bench --site "$SITE_NAME" set-config host_name "https://${SITE_HOST}"
@@ -126,6 +134,9 @@ data:
       --kwargs '{"doctype":"System Settings","fieldname":"enable_telemetry","value":0}' > /dev/null || true
     bench --site "$SITE_NAME" execute frappe.db.set_single_value \
       --kwargs '{"doctype":"Website Settings","fieldname":"disable_signup","value":1}' > /dev/null || true
+    bench --site "$SITE_NAME" execute frappe.db.set_single_value \
+      --kwargs '{"doctype":"Website Settings","fieldname":"home_page","value":"hub"}' > /dev/null || true
+    bench --site "$SITE_NAME" migrate
     bench --site "$SITE_NAME" clear-cache || true
 
-    echo "Frappe HR initialization complete"
+    echo "Frappe Suite initialization complete"

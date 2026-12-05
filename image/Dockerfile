@@ -2,31 +2,51 @@
 
 ARG ERPNEXT_VERSION=v16.62.0
 ARG HRMS_VERSION=v16.60.2
+ARG CRM_VERSION=v16.7.0
+ARG HELPDESK_VERSION=v16.3.0
+ARG TELEPHONY_COMMIT=99c0c3b2cbd70246ed33295ebe8548e2ddded17d
+ARG WIKI_COMMIT=7edffad95702c9f54e63da0ad9a89594135b3cb5
+ARG INSIGHTS_COMMIT=77e67c55d35c139fcc395abc386494a2b5db5299
 
-# Build the architecture-independent Frappe HR assets natively on the build
+# Build the architecture-independent Frappe app assets natively on the build
 # host. This avoids running esbuild under QEMU when the target differs from
 # the build platform.
 FROM --platform=$BUILDPLATFORM frappe/erpnext:${ERPNEXT_VERSION} AS assets
 
 ARG HRMS_VERSION
+ARG CRM_VERSION
+ARG HELPDESK_VERSION
+ARG TELEPHONY_COMMIT
+ARG WIKI_COMMIT
+ARG INSIGHTS_COMMIT
 
 USER frappe
 WORKDIR /home/frappe/frappe-bench
 ENV PATH=/home/frappe/.nvm/current/bin:${PATH}
+ENV BENCH_DISABLE_UV=1
 
-RUN BENCH_DISABLE_UV=1 bench get-app --skip-assets --branch "${HRMS_VERSION}" https://github.com/frappe/hrms.git
+RUN bench get-app --skip-assets --branch "${HRMS_VERSION}" https://github.com/frappe/hrms.git \
+ && bench get-app --skip-assets --branch develop https://github.com/frappe/telephony.git \
+ && git -C apps/telephony checkout "${TELEPHONY_COMMIT}" \
+ && bench get-app --skip-assets --branch "${CRM_VERSION}" https://github.com/frappe/crm.git \
+ && bench get-app --skip-assets --branch "${HELPDESK_VERSION}" https://github.com/frappe/helpdesk.git \
+ && bench get-app --skip-assets --branch develop https://github.com/frappe/wiki.git \
+ && git -C apps/wiki checkout "${WIKI_COMMIT}" \
+ && bench get-app --skip-assets --branch develop https://github.com/frappe/insights.git \
+ && git -C apps/insights checkout "${INSIGHTS_COMMIT}"
 
 # Studio's Vite build imports socketio_port from the bench config.
 RUN printf '{"socketio_port": 9000}\n' > sites/common_site_config.json
 
 RUN rm -rf sites/assets \
- && bench build --app hrms \
+ && bench build --apps "hrms,telephony,crm,helpdesk,wiki,insights" \
  && python3 - <<'PY'
 import json
 import os
 
+CUSTOM_APPS = ("hrms", "telephony", "crm", "helpdesk", "wiki", "insights")
 built = "/home/frappe/frappe-bench/sites/assets"
-out = "/home/frappe/frappe-bench/hrms-assets"
+out = "/home/frappe/frappe-bench/custom-assets"
 os.makedirs(out, exist_ok=True)
 
 for name in ("assets.json", "assets-rtl.json"):
@@ -35,17 +55,25 @@ for name in ("assets.json", "assets-rtl.json"):
     filtered = {
         key: value
         for key, value in entries.items()
-        if key.startswith("hrms.") or value.startswith("/assets/hrms/")
+        if any(
+            key.startswith(f"{app}.") or value.startswith(f"/assets/{app}/")
+            for app in CUSTOM_APPS
+        )
     }
     with open(os.path.join(out, name), "w") as f:
         json.dump(filtered, f, indent=1)
-    print(f"{name}: kept {len(filtered)} HRMS asset entries")
+    print(f"{name}: kept {len(filtered)} custom app asset entries")
 PY
 
-# Install Frappe HR for the target platform and graft in the prebuilt assets.
+# Install the apps for the target platform and graft in the prebuilt assets.
 FROM frappe/erpnext:${ERPNEXT_VERSION}
 
 ARG HRMS_VERSION
+ARG CRM_VERSION
+ARG HELPDESK_VERSION
+ARG TELEPHONY_COMMIT
+ARG WIKI_COMMIT
+ARG INSIGHTS_COMMIT
 
 # The stock template hardcodes the Origin header to the internal site name,
 # which the realtime service rejects when the app is served from a public
@@ -56,27 +84,49 @@ RUN sed -i 's|proxy_set_header Origin .*|proxy_set_header Origin $proxy_x_forwar
 USER frappe
 WORKDIR /home/frappe/frappe-bench
 ENV PATH=/home/frappe/.nvm/current/bin:${PATH}
+ENV BENCH_DISABLE_UV=1
 
-RUN BENCH_DISABLE_UV=1 bench get-app --skip-assets --branch "${HRMS_VERSION}" https://github.com/frappe/hrms.git
+RUN bench get-app --skip-assets --branch "${HRMS_VERSION}" https://github.com/frappe/hrms.git \
+ && bench get-app --skip-assets --branch develop https://github.com/frappe/telephony.git \
+ && git -C apps/telephony checkout "${TELEPHONY_COMMIT}" \
+ && bench get-app --skip-assets --branch "${CRM_VERSION}" https://github.com/frappe/crm.git \
+ && bench get-app --skip-assets --branch "${HELPDESK_VERSION}" https://github.com/frappe/helpdesk.git \
+ && bench get-app --skip-assets --branch develop https://github.com/frappe/wiki.git \
+ && git -C apps/wiki checkout "${WIKI_COMMIT}" \
+ && bench get-app --skip-assets --branch develop https://github.com/frappe/insights.git \
+ && git -C apps/insights checkout "${INSIGHTS_COMMIT}"
 
+# Copy only the built assets and generated pages from the assets stage. The
+# target base image keeps its own frappe/erpnext assets, whose hashes differ
+# between amd64 and arm64.
 COPY --from=assets /home/frappe/frappe-bench/apps/hrms/hrms/public/ /home/frappe/frappe-bench/apps/hrms/hrms/public/
 COPY --from=assets /home/frappe/frappe-bench/apps/hrms/hrms/www/ /home/frappe/frappe-bench/apps/hrms/hrms/www/
+COPY --from=assets /home/frappe/frappe-bench/apps/telephony/telephony/public/ /home/frappe/frappe-bench/apps/telephony/telephony/public/
+COPY --from=assets /home/frappe/frappe-bench/apps/crm/crm/public/ /home/frappe/frappe-bench/apps/crm/crm/public/
+COPY --from=assets /home/frappe/frappe-bench/apps/crm/crm/www/ /home/frappe/frappe-bench/apps/crm/crm/www/
+COPY --from=assets /home/frappe/frappe-bench/apps/helpdesk/helpdesk/public/ /home/frappe/frappe-bench/apps/helpdesk/helpdesk/public/
+COPY --from=assets /home/frappe/frappe-bench/apps/helpdesk/helpdesk/www/ /home/frappe/frappe-bench/apps/helpdesk/helpdesk/www/
+COPY --from=assets /home/frappe/frappe-bench/apps/wiki/wiki/public/ /home/frappe/frappe-bench/apps/wiki/wiki/public/
+COPY --from=assets /home/frappe/frappe-bench/apps/wiki/wiki/www/ /home/frappe/frappe-bench/apps/wiki/wiki/www/
+COPY --from=assets /home/frappe/frappe-bench/apps/insights/insights/public/ /home/frappe/frappe-bench/apps/insights/insights/public/
+COPY --from=assets /home/frappe/frappe-bench/apps/insights/insights/www/ /home/frappe/frappe-bench/apps/insights/insights/www/
 COPY --from=assets /home/frappe/frappe-bench/apps/frappe/frappe/public/dist/page-island/ /home/frappe/frappe-bench/apps/frappe/frappe/public/dist/page-island/
-COPY --from=assets /home/frappe/frappe-bench/hrms-assets/assets.json /tmp/hrms-assets.json
-COPY --from=assets /home/frappe/frappe-bench/hrms-assets/assets-rtl.json /tmp/hrms-assets-rtl.json
+COPY --from=assets /home/frappe/frappe-bench/custom-assets/assets.json /tmp/custom-assets.json
+COPY --from=assets /home/frappe/frappe-bench/custom-assets/assets-rtl.json /tmp/custom-assets-rtl.json
+COPY hub/hub.py /home/frappe/frappe-bench/apps/hrms/hrms/www/hub.py
+COPY hub/hub.html /home/frappe/frappe-bench/apps/hrms/hrms/www/hub.html
 
-# Keep the target base image's frappe/erpnext assets and assets.json intact:
-# their hashes differ between amd64 and arm64. Merge only the HRMS entries
-# built in the assets stage, then expose the HRMS public dir as /assets/hrms.
-RUN ln -s /home/frappe/frappe-bench/apps/hrms/hrms/public /home/frappe/frappe-bench/assets/hrms \
+RUN for app in hrms telephony crm helpdesk wiki insights; do \
+      ln -s "/home/frappe/frappe-bench/apps/${app}/${app}/public" "/home/frappe/frappe-bench/assets/${app}"; \
+    done \
  && python3 - <<'PY'
 import json
 import os
 
 assets = "/home/frappe/frappe-bench/assets"
 for name, src in (
-    ("assets.json", "/tmp/hrms-assets.json"),
-    ("assets-rtl.json", "/tmp/hrms-assets-rtl.json"),
+    ("assets.json", "/tmp/custom-assets.json"),
+    ("assets-rtl.json", "/tmp/custom-assets-rtl.json"),
 ):
     path = os.path.join(assets, name)
     with open(path) as f:

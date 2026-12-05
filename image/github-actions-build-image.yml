@@ -1,4 +1,4 @@
-name: Build Frappe HR image
+name: Build Frappe Suite image
 
 on:
   workflow_dispatch:
@@ -15,9 +15,14 @@ permissions:
 
 env:
   IMAGE: ghcr.io/abidals/frappehr
-  IMAGE_TAG: v16.60.2-r4
+  IMAGE_TAG: v16.62.0-suite-r2
   ERPNEXT_VERSION: v16.62.0
   HRMS_VERSION: v16.60.2
+  CRM_VERSION: v16.7.0
+  HELPDESK_VERSION: v16.3.0
+  TELEPHONY_COMMIT: 99c0c3b2cbd70246ed33295ebe8548e2ddded17d
+  WIKI_COMMIT: 7edffad95702c9f54e63da0ad9a89594135b3cb5
+  INSIGHTS_COMMIT: 77e67c55d35c139fcc395abc386494a2b5db5299
 
 jobs:
   build:
@@ -53,5 +58,10 @@ jobs:
           build-args: |
             ERPNEXT_VERSION=${{ env.ERPNEXT_VERSION }}
             HRMS_VERSION=${{ env.HRMS_VERSION }}
+            CRM_VERSION=${{ env.CRM_VERSION }}
+            HELPDESK_VERSION=${{ env.HELPDESK_VERSION }}
+            TELEPHONY_COMMIT=${{ env.TELEPHONY_COMMIT }}
+            WIKI_COMMIT=${{ env.WIKI_COMMIT }}
+            INSIGHTS_COMMIT=${{ env.INSIGHTS_COMMIT }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

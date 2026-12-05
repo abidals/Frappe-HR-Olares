@@ -1,4 +1,4 @@
-# PLAN — Frappe HR on Olares
+# PLAN — Frappe Suite on Olares
 
 Context, design and runbook for maintaining, upgrading and troubleshooting
 this chart. Keep this file updated whenever the chart changes.
@@ -8,20 +8,20 @@ this chart. Keep this file updated whenever the chart changes.
 | Field | Value |
 | --- | --- |
 | App name / id | `frappehr` |
-| Chart version | `1.0.5` |
-| Upstream app | Frappe HR 16 |
-| App version | `16.60.2` |
+| Chart version | `1.1.1` |
+| Included apps | ERPNext 16.62.0, Frappe HR 16.60.2, CRM 16.7.0, Helpdesk 16.3.0, Wiki 3.6.0, Insights 3.50.0-dev, Telephony 0.0.1 |
+| App version | `16.62.0` |
 | Base image | `frappe/erpnext:v16.62.0` (official, multi-arch) |
-| HRMS source | `https://github.com/frappe/hrms` branch/tag `v16.60.2` |
-| Published image | `ghcr.io/abidals/frappehr:v16.60.2-r4` (multi-arch) |
+| Pinned sources | HRMS `v16.60.2`; CRM `v16.7.0`; Helpdesk `v16.3.0`; Wiki `7edffad`; Insights `77e67c5`; Telephony `99c0c3b` |
+| Published image | `ghcr.io/abidals/frappehr:v16.62.0-suite-r2` (multi-arch) |
 | Database image | `mariadb:11.8.10` (official, multi-arch) |
 | Cache/queue image | `redis:7.4.12-alpine` (official, multi-arch) |
 | Architectures | `amd64`, `arm64` |
-| Category / tags | `workspace` / `hr`, `hrms`, `payroll`, `employees`, `attendance`, `leave`, `recruitment`, `performance`, `expenses`, `people` |
+| Category / tags | `workspace` / `erp`, `hr`, `crm`, `helpdesk`, `wiki`, `analytics` |
 | Submitter | `abidals` |
 | Repo | https://github.com/abidals/Frappe-HR-Olares |
-| Upstream source | https://github.com/frappe/hrms |
-| Docs | https://docs.frappe.io/hr/introduction |
+| Upstream sources | https://github.com/frappe (erpnext, hrms, crm, helpdesk, wiki, insights, telephony) |
+| Docs | https://docs.frappe.io |
 
 ## Architecture
 
@@ -29,12 +29,17 @@ this chart. Keep this file updated whenever the chart changes.
 Olares public entrance (:8080)
         |
         v
+/login?redirect-to=/hub -> /hub (shared portal)
+        |
+        +--> /app, /desk, /hrms, /crm, /helpdesk, /wiki-app, /insights
+        |
+        v
 Service frappehr:8080
         |
         v
 Deployment frappehr (1 replica, strategy Recreate)
   init-permissions (beclab/aboveos-busybox, root; non-recursive chown)
-  init-frappehr    (frappehr image, uid 1000; config, site creation, app install)
+  init-frappehr    (frappehr image, uid 1000; config, site creation, all app install, migrate)
   frontend         (frappehr image, nginx, uid 1000, :8080)
   backend          (frappehr image, gunicorn, uid 1000, :8000)
   websocket        (frappehr image, node socketio, uid 1000, :9000)
@@ -90,9 +95,13 @@ CronJob frappehr-site-backup (daily 03:00, no mesh/Linkerd sidecars)
   internal only, not exposed as entrances.
 - **ConfigMap `<release>-scripts`** — `init-data-dirs.sh` (permissions and
   password generation) and `init-frappehr.sh` (Frappe global config, first-run
-  site creation, ERPNext + Frappe HR install, scheduler and security settings).
+  site creation, ERPNext/HR/Telephony/CRM/Helpdesk/Wiki/Insights install,
+  migration, scheduler and security settings).
 - **Secret `<release>-auth`** — the Administrator email and password from the
   install screen. Marked `helm.sh/resource-policy: keep`.
+- **Hub page `/hub`** — served by the image from the HRMS www directory. It
+  checks for a logged-in session, lists the installed apps with links, and is
+  set as the Website Settings home page.
 - **CronJob `frappehr-site-backup`** — daily `bench` backup with files, 14-day
   retention. The pod template sets `gateway.olares.io/shared-caller-outbound:
   "false"` and `linkerd.io/inject: disabled` so Olares does not inject the
@@ -104,17 +113,18 @@ CronJob frappehr-site-backup (daily 03:00, no mesh/Linkerd sidecars)
 ## Key decisions
 
 1. **Official upstream base image, not a fork.** `frappe/erpnext:v16.62.0`
-   is public and multi-arch (amd64, arm64). The chart's only custom image is
-   a thin layer that adds the upstream Frappe HR release, so anyone can pull
-   it without a private registry.
-2. **HRMS version-16, not develop.** The `develop` branch requires Frappe and
-   ERPNext 17 development releases. The chart pins the `v16.60.2` tag, which
-   declares `frappe >=16.60.0,<17.0.0` and `erpnext >=16.50.0,<17.0.0` and is
-   compatible with the ERPNext 16 base image.
-3. **ERPNext is installed before Frappe HR.** Frappe HR depends on ERPNext for
-   accounting, company and employee data. Site creation passes
-   `--install-app erpnext --install-app hrms`; the init script also verifies
-   both apps on an existing volume and installs any missing app.
+   is public and multi-arch (amd64, arm64). The chart's only custom image is a
+   thin layer that adds the pinned suite apps, so anyone can pull it without a
+   private registry.
+2. **Pin app branches, not develop.** CRM and Helpdesk use their `version-16`
+   tags; HRMS uses `v16.60.2`; Wiki, Insights and Telephony use exact commits
+   from `develop` that declare support for Frappe 16. This avoids pulling
+   Frappe 17 development code into an ERPNext 16 site.
+3. **Install in dependency order.** ERPNext first, then Frappe HR, Telephony,
+   CRM, Helpdesk, Wiki and Insights. Helpdesk declares
+   `required_apps = ["frappe/telephony"]`, so Telephony must be present before
+   it. The init script also verifies every app on an existing volume and
+   installs any missing one.
 4. **Bundled MariaDB, not system middleware.** Frappe needs a MariaDB root
    account to create the site database, uses `utf8mb4`, and needs specific
    server configuration. The Olares system MariaDB middleware is a managed
@@ -148,11 +158,23 @@ CronJob frappehr-site-backup (daily 03:00, no mesh/Linkerd sidecars)
     `max_file_size=2147483648` (2 GiB). This covers normal attachments, CVs,
     payroll exports and backup downloads without the 15-second entrance proxy
     cutoff.
-12. **No local AI API integration.** Frappe HR 16 core has no configurable
-    OpenAI-compatible endpoint or LLM feature. The Olares Router is therefore
-    not wired. If a third-party AI app is added later, point its base URL at
-    the Router; do not add a fake integration to the core chart.
-13. **Sandboxed by default.** Only the frontend Service is exposed through an
+12. **No local AI API integration.** The chart does not wire the Olares Router
+    or a local AI endpoint. Optional AI features inside the installed apps
+    stay disabled unless an external provider is configured by the user.
+13. **One portal, one Olares entrance.** The root URL redirects to login with
+    `redirect-to=/hub`; the Hub lists the installed apps. There are no separate
+    Olares apps or entrances for CRM, Helpdesk, Wiki or Insights, and all apps
+    share the same login, database and backups.
+14. **Pinned multi-app asset build.** The assets stage builds every custom app
+    with `bench build --apps`, filters `assets.json` to those app namespaces,
+    and merges them into the target base image without replacing the target's
+    frappe/erpnext asset hashes. The final stage installs the apps and copies
+    their public assets and generated `www` pages.
+15. **Frappe Suite is not used yet.** Frappe Suite (Drive/Writer/Sheets/
+    Slides/Meet/Mail/Calendar) is still WIP and brings mail/video services and
+    a different data model. The chart keeps separate, version-pinned apps and
+    does not install the standalone Drive/Mail/Meet apps.
+16. **Sandboxed by default.** Only the frontend Service is exposed through an
     entrance. MariaDB and Redis are ClusterIP-only. Containers are non-root,
     drop all capabilities, disable privilege escalation, and use the default
     seccomp profile. Outbound traffic is limited to SMTP 465/587.
@@ -162,22 +184,22 @@ CronJob frappehr-site-backup (daily 03:00, no mesh/Linkerd sidecars)
 The image is built from `image/Dockerfile`:
 
 - **`assets` stage** — runs on the build platform (`$BUILDPLATFORM`), installs
-  Frappe HR with `--skip-assets`, builds only the HRMS bundles with
-  `bench build --app hrms`, and merges the HRMS asset manifest, CSS, JS and
-  locale files into the base image's baked assets. This stage is native, so
-  esbuild never runs under QEMU when cross-building.
-- **Final stage** — runs on the target platform, installs Frappe HR with
-  `--skip-assets` (Python dependencies only), copies the prebuilt HRMS public
-  assets and the new Frappe page islands from the `assets` stage, and replaces
-  the baked `assets/frappe`, `assets/erpnext` and `assets/hrms` directories
-  with symlinks to the app source trees. The production entrypoint then links
-  `sites/assets` to this baked tree.
+  the pinned apps with `--skip-assets`, builds the custom app bundles with
+  `bench build --apps "hrms,telephony,crm,helpdesk,wiki,insights"`, and keeps
+  only those apps' entries in `assets.json`/`assets-rtl.json`. This stage is
+  native, so esbuild never runs under QEMU when cross-building.
+- **Final stage** — runs on the target platform, installs the same pinned apps
+  with `--skip-assets` (Python dependencies only), copies the prebuilt public
+  and `www` assets plus the Hub page, and symlinks each app under `assets/`.
+  The target base image's frappe/erpnext assets and hashes stay intact.
 - **`BENCH_DISABLE_UV=1`** — `uv` crashes under QEMU emulation on some hosts.
   The build uses pip, which is slower but reliable on both native and emulated
-  platforms.
+  platforms. It is set as an `ENV` so every `bench` command in the `RUN` uses
+  it, not just the first one.
 - **Asset manifest merge** — the base image's `assets.json` and
-  `assets-rtl.json` are merged with the HRMS build output. The resulting chart
-  serves Frappe, ERPNext and HRMS bundles from the same `/assets` tree.
+  `assets-rtl.json` are merged with the custom apps' entries. CRM/Helpdesk/
+  Wiki frontends mostly ship their own hashed Vite assets under
+  `/assets/<app>/`; Insights/HRMS also add bundle entries.
 
 Build and push:
 
@@ -185,7 +207,7 @@ Build and push:
 docker buildx build \
   --platform linux/amd64,linux/arm64 \
   --push \
-  -t ghcr.io/abidals/frappehr:v16.60.2-r4 \
+  -t ghcr.io/abidals/frappehr:v16.62.0-suite-r2 \
   -t ghcr.io/abidals/frappehr:latest \
   -f image/Dockerfile image
 ```
@@ -254,23 +276,25 @@ backup.
 4. `olares-cli chart package ./frappehr -o dist`.
 5. `olares-cli market upload dist/frappehr-<new>.tgz`.
 6. `olares-cli market upgrade frappehr -s upload --version <new> --watch`.
-7. Verify login, an attachment upload/download, a leave request, a salary
-   slip and that `Data/frappehr/mariadb` and `Data/frappehr/sites` are still
-   present.
+7. Verify login, `/hub`, each app route, an attachment upload/download, a
+   leave request, a salary slip and that `Data/frappehr/mariadb` and
+   `Data/frappehr/sites` are still present.
 
-### Frappe HR version change
+### Suite app version change
 
-1. Read the Frappe HR release notes for the target version.
+1. Read the release notes for the target app version.
 2. Take a backup first.
-3. Update `HRMS_VERSION` in `image/Dockerfile` and
-   `image/github-actions-build-image.yml`, plus `image.tag`,
-   `Chart.yaml` `appVersion` and `OlaresManifest.yaml` `spec.versionName`.
+3. Update the matching argument in `image/Dockerfile` and
+   `image/github-actions-build-image.yml` (`HRMS_VERSION`, `CRM_VERSION`,
+   `HELPDESK_VERSION`, `TELEPHONY_COMMIT`, `WIKI_COMMIT` or
+   `INSIGHTS_COMMIT`), plus `image.tag`.
 4. Rebuild and push the multi-arch image.
 5. Bump the chart version and follow the chart upgrade steps.
-6. Frappe runs schema migrations on startup. Watch `init-frappehr`, `backend`
-   and `scheduler` logs until the site responds.
-7. Check the HRMS compatibility range: `version-16` currently requires
-   `frappe >=16.60.0,<17.0.0` and `erpnext >=16.50.0,<17.0.0`.
+6. The init script runs `bench migrate` on startup. Watch `init-frappehr`,
+   `backend` and `scheduler` logs until all apps respond.
+7. Check every app's Frappe range. CRM/Helpdesk/LMS/Education use `version-16`;
+   Wiki/Insights/Telephony declare Frappe 16 support on `develop` at the pinned
+   commits.
 
 ### Base ERPNext version change
 
@@ -279,24 +303,24 @@ backup.
 3. Update `ERPNEXT_VERSION` in `image/Dockerfile` and the workflow template,
    and update the image tag in `values.yaml`.
 4. Rebuild and push the image, bump the chart, and upgrade.
-5. Verify that the HRMS tag is still compatible with the new Frappe/ERPNext
-   version before shipping.
+5. Verify that every pinned app still supports the new Frappe/ERPNext version
+   before shipping.
 
 ### Major version (e.g. 16 -> 17)
 
-Frappe/ERPNext/HRMS major upgrades are not a simple image swap. Follow the
-official upgrade path, keep a backup, and test on a copy before touching
-production. MariaDB major upgrades use `MARIADB_AUTO_UPGRADE=1`; verify the
+Frappe/ERPNext and the suite apps major upgrades are not a simple image swap.
+Follow the official upgrade path, keep a backup, and test on a copy before
+touching production. MariaDB major upgrades use `MARIADB_AUTO_UPGRADE=1`; verify the
 release notes first and take a backup before changing the MariaDB image tag.
 
 ## Testing checklist
 
-Checked items were verified across 1.0.1-1.0.5 on amd64 (Olares 1.12.8);
-the backup Job fix was verified on 1.0.5 on 2026-12-05. Unchecked items still
+Checked items were verified on 1.1.1 on 2026-12-05 (amd64, Olares 1.12.8).
+The suite install was upgraded from 1.0.5 with data kept. Unchecked items still
 need a run, preferably after the setup wizard is completed.
 
 - [x] `olares-cli chart lint ./frappehr` passes.
-- [x] Image pulls anonymously from `ghcr.io/abidals/frappehr:v16.60.2-r4`.
+- [x] Image pulls anonymously from `ghcr.io/abidals/frappehr:v16.62.0-suite-r2`.
 - [x] Pods reach `Running`: `frappehr` 8/8, `frappehr-mariadb` 3/3,
       `frappehr-redis` 3/3.
 - [x] `init-frappehr` completes and logs `Frappe HR initialization complete`.
@@ -304,9 +328,15 @@ need a run, preferably after the setup wizard is completed.
 - [x] Administrator login with the install-provided email/password succeeds.
 - [x] The Frappe login page, Desk and Frappe HR PWA login page load with all
       of their CSS/JS bundles (no 404s) and correctly sized logos on amd64.
+- [x] The root URL redirects to login with `redirect-to=/hub`; after login it
+      opens `/hub` with a card for every installed app.
+- [x] CRM (`/crm` -> setup), Helpdesk (`/helpdesk`), Wiki (`/wiki-app`) and
+      Insights (`/insights`) render with no console errors or failed requests;
+      the Desk app switcher lists all apps.
 - [x] No Socket.IO `Invalid origin` errors in the browser console; realtime
       connects through the public hostname.
-- [x] `bench --site frappehr.local list-apps` shows frappe, erpnext and hrms.
+- [x] `bench --site frappehr.local list-apps` shows frappe, erpnext, hrms,
+      telephony, crm, helpdesk, wiki and insights.
 - [x] Setup wizard completes and a company is created.
 - [ ] An Employee is linked to a user and the Frappe HR PWA dashboard loads
       for that employee.
@@ -316,8 +346,8 @@ need a run, preferably after the setup wizard is completed.
 - [x] Scheduler is enabled (`bench --site frappehr.local scheduler status`).
 - [x] Restart the app (stop/resume): site, login, attachments and backups
       persist.
-- [x] Upgrade the chart from 1.0.0 to 1.0.1 and then to 1.0.5: site,
-      database, attachments and backups persist.
+- [x] Upgrade the chart from 1.0.0 to 1.0.1, 1.0.5 and 1.1.1: site,
+      database, attachments, installed apps and backups persist.
 - [x] Uninstall with app data kept and reinstall 1.0.1: site, database,
       Administrator login, attachments and backups persist.
 - [x] Scheduled `frappehr-site-backup` Job reaches `1/1 Complete` with only
@@ -352,6 +382,11 @@ need a run, preferably after the setup wizard is completed.
   and private file tarballs. The previously stuck `frappehr-backup-29939220`
   Job was removed by renaming the CronJob; the schedule was restored to the
   daily 03:00 run.
+- 2026-12-05: 1.1.1 suite verified on amd64: upgraded from 1.0.5 with data
+  kept. `list-apps` shows all eight apps; `/hub`, CRM, Helpdesk, Wiki
+  (`/wiki-app`), Insights, HR and Desk render with zero console errors and zero
+  failed requests; root login lands on `/hub`; a manual backup after install
+  produced a 1.6 MiB database dump plus file archives.
 
 ## Known limitations / future work
 
@@ -375,6 +410,20 @@ need a run, preferably after the setup wizard is completed.
   to keep mesh/Linkerd sidecars out. If a future Olares release changes that
   behavior, the Job may fail again; the deadline and TTL prevent it from
   blocking future runs indefinitely.
+- Running six apps in one 3 GiB backend limit is intentional for a small team;
+  Insights and many concurrent users can require more memory. Raise the
+  backend limit or split services if the pod gets OOM-killed.
+- CRM and Helpdesk email ingestion/sending still needs an Email Account or
+  SMTP/IMAP setup; telephony is only the dependency, not a configured phone
+  system.
+- Wiki's app route is `/wiki-app` (the Hub links there); `/wiki` is not a
+  public route.
+- Insights is pinned to a `3.50.0-dev` commit because there is no version-16
+  release tag yet. Re-test before changing that commit.
+- The Hub page is a small custom page in the image, not an upstream Frappe
+  app; keep it updated when apps or routes change.
+- Frappe Suite (Drive/Writer/Sheets/Slides/Meet/Mail/Calendar) is not included.
+  It remains WIP and needs mail/video services.
 - No automated CI in the repo yet. The workflow template is ready but must be
   added to `.github/workflows/` by a token with workflow scope.
 - The GHCR package must be made public manually; GitHub has no API for package
@@ -408,9 +457,10 @@ need a run, preferably after the setup wizard is completed.
 README.md                            user-facing install/upgrade/backup docs
 PLAN-frappehr.md                     this file
 LICENSE                              MIT for the chart
-icon.png                             official Frappe HR logo
-screenshots/                         official Frappe HR screenshots (repo copies)
+icon.png                             current tile icon (HR logo; update for suite branding)
+screenshots/                         current HR screenshots (repo copies)
 image/Dockerfile                     multi-arch image build
+image/hub/                           /hub portal (hub.py + hub.html)
 image/github-actions-build-image.yml GitHub Actions workflow template
 frappehr/Chart.yaml                  chart metadata
 frappehr/values.yaml                 image, replica and backup defaults
@@ -434,6 +484,8 @@ olares-cli settings apps list
 
 | Chart | App | Date | Notes |
 | --- | --- | --- | --- |
+| 1.1.1 | 16.62.0 | 2026-12-05 | Fix the Hub Wiki link to `/wiki-app`; image `v16.62.0-suite-r2` |
+| 1.1.0 | 16.62.0 | 2026-12-05 | Add CRM 16.7.0, Helpdesk 16.3.0, Wiki 3.6.0 and Insights 3.50.0-dev on the same site, install Telephony as Helpdesk's dependency, add the `/hub` portal and set it as the home page; image `v16.62.0-suite-r1` (internal) |
 | 1.0.5 | 16.60.2 | 2026-12-05 | Keep Olares mesh/Linkerd sidecars out of the backup Job, add `activeDeadlineSeconds`/`ttlSecondsAfterFinished`, and rename the CronJob to `frappehr-site-backup`; scheduled backup completes `1/1` instead of hanging. Image unchanged at `v16.60.2-r4` |
 | 1.0.4 | 16.60.2 | 2026-12-05 | Internal validation build with a 5-minute backup schedule used to prove the sidecar fix; not published |
 | 1.0.3 | 16.60.2 | 2026-12-03 | Forward the public scheme/Host as the Socket.IO Origin and point the realtime service at `127.0.0.1:8000`, removing the `Invalid origin` error; image tag `v16.60.2-r4` |
